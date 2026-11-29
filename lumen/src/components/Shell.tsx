@@ -7,6 +7,7 @@ import {
   useNavigationType,
 } from 'react-router-dom';
 import { api } from '../api';
+import { shared } from '../apiCache';
 import { isAdministrator, useAuth } from '../auth';
 import { useBlocklistNavigation } from '../blocklist';
 import { canManageDownloads } from '../downloadPermissions';
@@ -207,7 +208,8 @@ export default function Shell({ children }: { children: ReactNode }) {
     }
     let live = true;
     const refresh = () => {
-      api<{ pending: number }>('/request/count')
+      // shared with the Requests page when both ask together
+      shared('/request/count', () => api<{ pending: number }>('/request/count'))
         .then((count) => live && setPendingRequests(count.pending || 0))
         .catch(() => live && setPendingRequests(0));
     };
@@ -425,6 +427,8 @@ export default function Shell({ children }: { children: ReactNode }) {
   const entry = useRef(loc.key);
   const topbar = useRef<HTMLDivElement>(null);
   const [tabsHidden, setTabsHidden] = useState(false);
+  // the box being edited was tapped or tabbed into (not focused by the page itself)
+  const editingByGesture = useRef(false);
   entry.current = loc.key;
   useEffect(() => {
     history.scrollRestoration = 'manual';
@@ -477,7 +481,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           document.activeElement.matches(EDITABLE_CONTROL);
         const obscuresAction =
           checkOverlap && !focusInTabs && tabbarCoversAction();
-        if (focusInEditor) {
+        if (focusInEditor && editingByGesture.current) {
           setTabsHidden(true);
           directionAnchor = offset;
         } else if (obscuresAction) {
@@ -572,18 +576,34 @@ export default function Shell({ children }: { children: ReactNode }) {
   useEffect(() => {
     const isEditingControl = (target: EventTarget | null) =>
       target instanceof HTMLElement && !!target.closest(EDITABLE_CONTROL);
+    // A box the person taps into hides the tabs for the keyboard. One a page focuses by
+    // itself as it opens (Search on phones) does not: no keyboard comes up, and the tabs would
+    // vanish from a page opened straight from a link. Pages arrive after the shell now (each
+    // in its own chunk), so their autofocus is seen here; a recent tap or key tells them apart.
+    let lastGesture = -Infinity;
+    const gesture = () => {
+      lastGesture = performance.now();
+    };
     const hideForEditing = (event: FocusEvent) => {
-      if (isEditingControl(event.target)) setTabsHidden(true);
+      if (!isEditingControl(event.target)) return;
+      editingByGesture.current = performance.now() - lastGesture <= 1000;
+      if (editingByGesture.current) setTabsHidden(true);
     };
     const restoreAfterEditing = () => {
       requestAnimationFrame(() => {
+        if (!isEditingControl(document.activeElement))
+          editingByGesture.current = false;
         if (!isEditingControl(document.activeElement) && window.scrollY <= 48)
           setTabsHidden(false);
       });
     };
+    document.addEventListener('pointerdown', gesture, true);
+    document.addEventListener('keydown', gesture, true);
     document.addEventListener('focusin', hideForEditing);
     document.addEventListener('focusout', restoreAfterEditing);
     return () => {
+      document.removeEventListener('pointerdown', gesture, true);
+      document.removeEventListener('keydown', gesture, true);
       document.removeEventListener('focusin', hideForEditing);
       document.removeEventListener('focusout', restoreAfterEditing);
     };
@@ -917,6 +937,13 @@ export default function Shell({ children }: { children: ReactNode }) {
               {t('components.Layout.Sidebar.comingSoon', 'Coming soon')}
             </NavLink>
           )}
+          {(extras.categoryEnabled('movie') ||
+            extras.categoryEnabled('tv')) && (
+            <NavLink to="/providers">
+              <Icon name="list" />
+              {t('i18n.providerDiscovery', 'Provider Discovery')}
+            </NavLink>
+          )}
           {administrator && versionStatus && (
             <Link
               className="version-status"
@@ -1065,13 +1092,11 @@ export default function Shell({ children }: { children: ReactNode }) {
       </div>
       {/* phones: detail pages hide the tab bar, so this is the way out (also while loading) */}
       {detail && (
-        <button
-          className="dback ph-only"
-          aria-label={t('lumen.shell.back', 'Back')}
-          onClick={back}
-        >
-          <Icon name="chevL" />
-        </button>
+        <DetailBack
+          key={loc.pathname}
+          label={t('lumen.shell.back', 'Back')}
+          onBack={back}
+        />
       )}
       <nav
         className="tabbar"
@@ -1166,5 +1191,35 @@ export function Placeholder({ title }: { title: string }) {
         .
       </div>
     </>
+  );
+}
+
+// Phones: the back button floats over the art at the top of a detail page. Scrolled down it
+// would sit on the content, so it joins a solid bar with the page's title instead.
+function DetailBack({ label, onBack }: { label: string; onBack: () => void }) {
+  const [title, setTitle] = useState('');
+  useEffect(() => {
+    const update = () => {
+      const heading = document.querySelector('.dtitle h1, .detail h1');
+      const below = heading
+        ? heading.getBoundingClientRect().bottom < 64
+        : window.scrollY > 240;
+      setTitle(below ? heading?.textContent?.trim() || ' ' : '');
+    };
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    return () => window.removeEventListener('scroll', update);
+  }, []);
+  return (
+    <div className="dbar ph-only" data-solid={title ? 'true' : undefined}>
+      <button className="dback ph-only" aria-label={label} onClick={onBack}>
+        <Icon name="chevL" />
+      </button>
+      {title && (
+        <span className="dbar-title" aria-hidden="true">
+          {title}
+        </span>
+      )}
+    </div>
   );
 }
