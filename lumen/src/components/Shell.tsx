@@ -24,6 +24,7 @@ import { canSearchIndexers } from '../indexerPermissions';
 import { canManageIssues, canReadIssues } from '../issuePermissions';
 import { useLiveTvStatus } from '../liveTv';
 import { scrollBehavior } from '../motion';
+import { readRecentSearches } from '../recentSearches';
 import { normalizeSearchParams } from '../searchParams';
 import { usePrefs } from '../settings';
 import { VideoAvailabilityProvider } from '../videoAvailability';
@@ -36,6 +37,7 @@ import {
   useShareAvailable,
 } from './detail';
 import { MusicPreviewBar } from './MusicPlayback';
+import { useSuggestionCombobox } from './SearchSuggestions';
 
 // scroll position of each history entry, for Back
 const scrollSpots = new Map<string, number>();
@@ -414,6 +416,17 @@ export default function Shell({ children }: { children: ReactNode }) {
     if (scope !== 'all') u.set('f', scope);
     return '/search' + (u.toString() ? '?' + u : '');
   };
+  // suggestions while typing (Music and Podcasts search their own catalogs in place)
+  const [recentTerms, setRecentTerms] = useState<string[]>([]);
+  const suggestions = useSuggestionCombobox({
+    term,
+    enabled: scope !== 'music' && scope !== 'podcast',
+    recent: recentTerms,
+    onSearch: (value) => {
+      setTerm(value);
+      nav(searchUrl(value));
+    },
+  });
 
   useEffect(() => {
     document.body.classList.toggle('is-detail', detail);
@@ -917,6 +930,13 @@ export default function Shell({ children }: { children: ReactNode }) {
               {t('components.Layout.Sidebar.comingSoon', 'Coming soon')}
             </NavLink>
           )}
+          {(extras.categoryEnabled('movie') ||
+            extras.categoryEnabled('tv')) && (
+            <NavLink to="/providers">
+              <Icon name="list" />
+              {t('i18n.providerDiscovery', 'Provider Discovery')}
+            </NavLink>
+          )}
           {administrator && versionStatus && (
             <Link
               className="version-status"
@@ -1017,6 +1037,11 @@ export default function Shell({ children }: { children: ReactNode }) {
                   spellCheck={false}
                   enterKeyHint="search"
                   value={term}
+                  {...suggestions.inputProps}
+                  onFocus={() => {
+                    setRecentTerms(readRecentSearches());
+                    suggestions.inputProps.onFocus();
+                  }}
                   onChange={(e) => {
                     const value = e.target.value;
                     setTerm(value);
@@ -1033,6 +1058,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                       nav(searchUrl(value), { replace: true });
                   }}
                   onKeyDown={(e) => {
+                    if (suggestions.handleKeyDown(e)) return;
                     if (e.key !== 'Enter') return;
                     const value = e.currentTarget.value;
                     window.clearTimeout(musicTyping.current);
@@ -1042,6 +1068,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                 />
                 <kbd>/</kbd>
               </label>
+              {suggestions.list}
             </div>
           </div>
           <main className="view" id="view">
@@ -1065,13 +1092,11 @@ export default function Shell({ children }: { children: ReactNode }) {
       </div>
       {/* phones: detail pages hide the tab bar, so this is the way out (also while loading) */}
       {detail && (
-        <button
-          className="dback ph-only"
-          aria-label={t('lumen.shell.back', 'Back')}
-          onClick={back}
-        >
-          <Icon name="chevL" />
-        </button>
+        <DetailBack
+          key={loc.pathname}
+          label={t('lumen.shell.back', 'Back')}
+          onBack={back}
+        />
       )}
       <nav
         className="tabbar"
@@ -1166,5 +1191,35 @@ export function Placeholder({ title }: { title: string }) {
         .
       </div>
     </>
+  );
+}
+
+// Phones: the back button floats over the art at the top of a detail page. Scrolled down it
+// would sit on the content, so it joins a solid bar with the page's title instead.
+function DetailBack({ label, onBack }: { label: string; onBack: () => void }) {
+  const [title, setTitle] = useState('');
+  useEffect(() => {
+    const update = () => {
+      const heading = document.querySelector('.dtitle h1, .detail h1');
+      const below = heading
+        ? heading.getBoundingClientRect().bottom < 64
+        : window.scrollY > 240;
+      setTitle(below ? heading?.textContent?.trim() || ' ' : '');
+    };
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    return () => window.removeEventListener('scroll', update);
+  }, []);
+  return (
+    <div className="dbar ph-only" data-solid={title ? 'true' : undefined}>
+      <button className="dback ph-only" aria-label={label} onClick={onBack}>
+        <Icon name="chevL" />
+      </button>
+      {title && (
+        <span className="dbar-title" aria-hidden="true">
+          {title}
+        </span>
+      )}
+    </div>
   );
 }
