@@ -1,6 +1,7 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { openPhoneSections } from './phoneSections';
 
 const testMount = process.env.LUMEN_TEST_MOUNT === '/lumen' ? '/lumen' : '';
 const appPath = (path: string) => `${testMount}${path}`;
@@ -217,16 +218,17 @@ for (const locale of ['en', 'fr', 'ar'] as const) {
         button: 'إعادة المحاولة',
       },
     }[locale];
+    await page.getByText(/^(Details|Détails|التفاصيل)$/).click();
     await page
       .getByTestId('tv-media-server')
       .locator('summary')
       .first()
       .click();
-    await expect(page.getByRole('alert')).toContainText(strings.alert);
+    await expect(page.getByText(strings.alert, { exact: true })).toBeVisible();
     const retry = page.getByRole('button', { name: strings.retry });
     await expect(retry).toContainText(strings.button);
     await retry.click();
-    await expect(page.getByRole('alert')).toContainText(strings.alert);
+    await expect(page.getByText(strings.alert, { exact: true })).toBeVisible();
   });
 }
 
@@ -267,6 +269,7 @@ for (const locale of ['en', 'fr', 'ar'] as const) {
         toast: 'أُضيف إلى قائمة المتابعة في Plex.',
       },
     }[locale];
+    await page.getByText(/^(Details|Détails|التفاصيل)$/).click();
     await page
       .getByTestId('tv-media-server')
       .locator('summary')
@@ -832,6 +835,7 @@ test('Sonarr language, season order, and tags follow the selected destination', 
   ]);
   expect(posts[0].body).not.toHaveProperty('languageProfileId');
   await page.goto(appPath('/me'));
+  await openPhoneSections(page);
   const preference = page.getByRole('switch', {
     name: /Choose server and folder on quick requests/,
   });

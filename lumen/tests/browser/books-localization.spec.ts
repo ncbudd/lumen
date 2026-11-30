@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openDiscoveryFilters } from './discoveryFilters';
 import { testAppPath } from './testAppPath';
 
 const copy = {
@@ -78,10 +79,20 @@ for (const locale of ['en', 'fr', 'ar'] as const) {
           json: { id: 1, displayName: 'Fixture', permissions: 2 },
         });
       if (path === '/user/1/settings/main')
-        return route.fulfill({ json: { locale } });
+        return route.fulfill({
+          json: {
+            locale,
+            enabledMediaCategories: { ebook: true, audiobook: true },
+          },
+        });
       if (path === '/settings/public')
         return route.fulfill({
-          json: { initialized: true, ebookServiceEnabled: true },
+          json: {
+            initialized: true,
+            ebookServiceEnabled: true,
+            audiobookServiceEnabled: true,
+            enabledMediaCategories: { ebook: true, audiobook: true },
+          },
         });
       if (path === '/discover/books')
         return route.fulfill({ json: { results: [], page: 1, totalPages: 1 } });
@@ -108,6 +119,7 @@ for (const locale of ['en', 'fr', 'ar'] as const) {
         .getByRole('group', { name: text.library })
         .getByRole('button', { name: text.all })
     ).toBeVisible();
+    await openDiscoveryFilters(page);
     await expect(
       page.getByRole('searchbox', { name: text.titleFilter })
     ).toBeVisible();
