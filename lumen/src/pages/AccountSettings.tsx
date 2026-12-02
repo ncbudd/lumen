@@ -6,6 +6,7 @@ import AccountThemeOverrides from '../components/AccountThemeOverrides';
 import { BookHomeSections } from '../components/BookHomeSections';
 import { FoldSections, openSection, Section } from '../components/cards';
 import { CardTitlePreferences } from '../components/CardTitlePreferences';
+import { canChooseRequestOptions } from '../components/detail';
 import { ExternalRequestLists } from '../components/ExternalRequestLists';
 import { ServiceNote } from '../components/extra';
 import ManagedMaturity from '../components/ManagedMaturity';
@@ -410,7 +411,7 @@ function ProfileForm({
       }}
     >
       <div className="setlist">
-        <label className="set cfg-row">
+        <label id="display-language" className="set cfg-row">
           <span>
             <b>
               {t(
@@ -453,7 +454,11 @@ function ProfileForm({
           </select>
         </label>
         {fields.map(({ key, label, labelKey, max, ...field }) => (
-          <label className="set cfg-row" key={key}>
+          <label
+            id={`account-${key.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())}`}
+            className="set cfg-row"
+            key={key}
+          >
             <span>
               <b>{t(labelKey, label)}</b>
               {'help' in field && <small>{t(field.helpKey, field.help)}</small>}
@@ -489,7 +494,11 @@ function ProfileForm({
         {preferredLanguageFields.map(([key, label, messageKey]) => {
           const value = draft.preferredLanguages[key];
           return (
-            <label className="set cfg-row" key={key}>
+            <label
+              id={`preferred-language-${key}`}
+              className="set cfg-row"
+              key={key}
+            >
               <b>
                 {t(
                   `components.UserProfile.UserSettings.UserGeneralSettings.${messageKey}`,
@@ -540,7 +549,11 @@ function ProfileForm({
           );
         })}
         {visibleWatchlists.map(({ key, label, labelKey, helpKey, source }) => (
-          <label className="set cfg-row" key={key}>
+          <label
+            id={key.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())}
+            className="set cfg-row"
+            key={key}
+          >
             <span>
               <b>{t(labelKey, label)}</b>
               <small>
@@ -680,7 +693,7 @@ function PasswordForm({
       )}
       <div className="setlist">
         {hasPassword && (
-          <label className="set cfg-row">
+          <label id="display-language" className="set cfg-row">
             <b>
               {t(
                 'components.UserProfile.UserSettings.UserPasswordChange.currentpassword',
@@ -698,7 +711,7 @@ function PasswordForm({
             />
           </label>
         )}
-        <label className="set cfg-row">
+        <label id="display-language" className="set cfg-row">
           <span>
             <b>
               {t(
@@ -727,7 +740,7 @@ function PasswordForm({
             onChange={(event) => setPassword(event.target.value)}
           />
         </label>
-        <label className="set cfg-row">
+        <label id="display-language" className="set cfg-row">
           <b>
             {t(
               'components.UserProfile.UserSettings.UserPasswordChange.confirmpassword',
@@ -814,6 +827,7 @@ function Settings({ id, plex }: { id: number; plex: boolean }) {
     <>
       <FoldSections>
         <Section
+          id="general"
           title={t(
             'components.UserProfile.UserSettings.UserGeneralSettings.generalsettings',
             'General Settings'
@@ -886,7 +900,9 @@ function Settings({ id, plex }: { id: number; plex: boolean }) {
             initialIds={profile.data.streamingSubscriptionProviderIds ?? []}
           />
         )}
-        {user && (
+        {/* folder choices read the request services, which only people who
+            may choose request options can list: members would get refusals */}
+        {user && canChooseRequestOptions(user.permissions) && (
           <RequestRootFolders userId={id} permissions={user.permissions ?? 0} />
         )}
         <ExternalRequestLists />

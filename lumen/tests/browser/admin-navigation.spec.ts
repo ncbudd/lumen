@@ -90,21 +90,21 @@ test('administration is visible in navigation and at the start of You', async ({
   await page.screenshot({ path: info.outputPath('discover.png') });
   if (desktop) {
     await expect(
-      nav.getByRole('link', { name: 'Lumen Settings', exact: true })
+      nav.getByRole('link', { name: 'Member experience', exact: true })
     ).toBeVisible();
     await nav
-      .getByRole('link', { name: 'SeerrNG Administration', exact: true })
+      .getByRole('link', { name: 'Administration', exact: true })
       .click();
   } else {
     await page
       .getByRole('navigation', { name: 'Tabs', exact: true })
-      .getByRole('link', { name: 'Profile', exact: true })
+      .getByRole('link', { name: 'You', exact: true })
       .click();
     await expect(
       page.getByRole('heading', { name: 'Administration', exact: true })
     ).toBeVisible();
     await page
-      .getByRole('link', { name: 'Open SeerrNG Administration', exact: true })
+      .getByRole('link', { name: 'Open Administration', exact: true })
       .click();
   }
   await expect(page).toHaveURL(/\/admin$/);
@@ -117,11 +117,11 @@ test('administration is visible in navigation and at the start of You', async ({
   ).toHaveAttribute('href', testAppPath('/admin/caches'));
   await page.screenshot({ path: info.outputPath('administration.png') });
   await page
-    .getByRole('link', { name: 'Open Lumen Settings', exact: true })
+    .getByRole('link', { name: 'Open Member experience', exact: true })
     .click();
   await expect(
     page.getByRole('heading', {
-      name: 'Lumen settings for everyone',
+      name: 'Member experience',
       exact: true,
     })
   ).toBeVisible();
@@ -178,7 +178,7 @@ for (const locale of [
     ],
     homeSearch: 'Rechercher des films, séries, livres et mangas…',
     back: 'Retour',
-    profile: 'Profil',
+    profile: 'Vous',
     missingHeading: 'Page introuvable',
     missingPage: 'Cette page n’existe pas dans Lumen.',
     backToDiscover: 'Retour à Découvrir',
@@ -214,7 +214,7 @@ for (const locale of [
     ],
     homeSearch: 'ابحث عن الأفلام والمسلسلات والكتب والمانغا…',
     back: 'عودة',
-    profile: 'ملف التعريف',
+    profile: 'أنت',
     missingHeading: 'الصفحة غير موجودة',
     missingPage: 'هذه الصفحة غير موجودة في Lumen.',
     backToDiscover: 'العودة إلى الاستكشاف',
@@ -467,22 +467,27 @@ for (const permissions of [32, 4, '2', [2], -2, 2.5]) {
       page.getByRole('heading', { name: 'You', exact: true })
     ).toBeVisible();
     await expect(
-      page.getByRole('link', { name: 'Lumen Settings', exact: true })
+      page.getByRole('link', { name: 'Member experience', exact: true })
     ).toHaveCount(0);
     await expect(
-      page.getByRole('link', { name: /SeerrNG Administration/ })
+      page.getByRole('link', { name: /Administration/ })
     ).toHaveCount(0);
     await expect(
       page.getByRole('heading', { name: 'Administration', exact: true })
     ).toHaveCount(0);
-    await expect(page.getByText('Full SeerrNG', { exact: true })).toBeVisible();
+    // the full interface is an admin tool: members get no link to it
+    await expect(page.getByText('Full SeerrNG', { exact: true })).toHaveCount(
+      0
+    );
     await page.goto(testAppPath('/admin'));
-    await openPhoneSections(page);
-    await openPhoneSections(page);
-    await expect(page).toHaveURL(/\/me$/);
+    await expect(
+      page.getByRole('heading', { name: 'This page is for admins' })
+    ).toBeVisible();
     await page.goto(testAppPath('/me/lumen'));
     await openSections(page);
-    await expect(page.getByText('Admins only', { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'This page is for admins' })
+    ).toBeVisible();
   });
 }
 

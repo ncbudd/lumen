@@ -767,7 +767,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto(testAppPath('/me/lumen'));
     await openSections(page);
     await expect(
-      page.getByRole('heading', { name: 'Lumen settings for everyone' })
+      page.getByRole('heading', { name: 'Member experience' })
     ).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await settleVisuals(page);
@@ -1167,7 +1167,7 @@ test('late category probes remain scoped to the account that started them', asyn
     account = 2;
     return route.fulfill({ json: {} });
   });
-  await page.route('**/api/v1/discover/comics', async (route) => {
+  await page.route('**/api/v1/discover/comics/status', async (route) => {
     if (!started) {
       started = true;
       await gate;
@@ -1191,14 +1191,14 @@ test('late category probes remain scoped to the account that started them', asyn
     page.evaluate(
       (id) =>
         JSON.parse(sessionStorage.getItem(`lumen-probes:${id}`) || '{}')[
-          '/discover/comics'
+          '/discover/comics/status'
         ]?.[0],
       id
     );
   await expect.poll(() => cached(2)).toBe(true);
   const late = page.waitForResponse(
     (response) =>
-      response.url().includes('/api/v1/discover/comics') &&
+      response.url().includes('/api/v1/discover/comics/status') &&
       response.status() === 403
   );
   release();
@@ -1346,10 +1346,10 @@ test('admin settings page builds lumen-config.json', async ({ page }) => {
   await page.goto(testAppPath('/admin'));
   await openPhoneSections(page);
   await page
-    .getByRole('link', { name: 'Open Lumen Settings', exact: true })
+    .getByRole('link', { name: 'Open Member experience', exact: true })
     .click();
   await expect(
-    page.getByRole('heading', { name: 'Lumen settings for everyone' })
+    page.getByRole('heading', { name: 'Member experience' })
   ).toBeVisible();
   await openSections(page);
   await page
@@ -1389,10 +1389,13 @@ test('admin settings page is admins only', async ({ page }) => {
   await fixtures(page, { permissions: 32 });
   await page.goto(testAppPath('/me'));
   await openPhoneSections(page);
-  await expect(page.getByText('Lumen settings for everyone')).toHaveCount(0);
+  await expect(page.getByText('Member experience')).toHaveCount(0);
   await page.goto(testAppPath('/me/lumen'));
-  await openSections(page);
-  await expect(page.getByText('Admins only')).toBeVisible();
+  // the old address forwards to Member experience, which members can't open
+  await expect(page).toHaveURL(/\/admin\/lumen$/);
+  await expect(
+    page.getByRole('heading', { name: 'This page is for admins' })
+  ).toBeVisible();
 });
 
 test('admin settings page opened directly starts from the current config', async ({
@@ -3637,8 +3640,19 @@ test('4K series selection uses 4K season ownership even when every HD season is 
         name: 'Tiered Show',
         genres: [],
         seasons: [
-          { seasonNumber: 1, name: 'Season 1', episodeCount: 8 },
-          { seasonNumber: 2, name: 'Season 2', episodeCount: 8 },
+          // aired seasons: whole-series defaults leave unaired ones unticked
+          {
+            seasonNumber: 1,
+            name: 'Season 1',
+            episodeCount: 8,
+            airDate: '2020-01-01',
+          },
+          {
+            seasonNumber: 2,
+            name: 'Season 2',
+            episodeCount: 8,
+            airDate: '2021-01-01',
+          },
         ],
         mediaInfo: {
           id: 44,

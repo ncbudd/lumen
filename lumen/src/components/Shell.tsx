@@ -14,12 +14,7 @@ import { bookFormatServiceEnabled } from '../bookFormats';
 import { canManageDownloads } from '../downloadPermissions';
 import { useExtras } from '../extras';
 import { canViewFollowing } from '../followPermissions';
-import {
-  useApi,
-  useBack,
-  usePublicSettings,
-  type PublicSettings,
-} from '../hooks';
+import { useApi, useBack, type PublicSettings } from '../hooks';
 import { useLumenLocale } from '../i18n';
 import { Icon, type IconName } from '../icons';
 import { canSearchIndexers } from '../indexerPermissions';
@@ -36,10 +31,14 @@ import {
   canManageRequests,
   canRequestMovies,
   canUseRequestAccess,
+  useBookRecommendationsAvailable,
+  useCollectorPicksAvailable,
   useShareAvailable,
+  useSwipeAvailable,
 } from './detail';
 import { MusicPreviewBar } from './MusicPlayback';
 import { useSuggestionCombobox } from './SearchSuggestions';
+import { SettingsAnchorEffect } from './SettingsSearch';
 import { useToast } from './toast';
 
 // scroll position of each history entry, for Back
@@ -92,7 +91,7 @@ const TABS: [string, IconName, string, string][] = [
   ['/', 'home', 'components.Layout.Sidebar.discover', 'Discover'],
   ['/search', 'search', 'i18n.searchLabel', 'Search'],
   ['/requests', 'inbox', 'components.Layout.Sidebar.requests', 'Requests'],
-  ['/me', 'user', 'components.Layout.UserDropdown.myprofile', 'You'],
+  ['/me', 'user', 'components.Layout.Sidebar.you', 'You'],
 ];
 
 export function Avatar({ className = 'avatar' }: { className?: string }) {
@@ -104,7 +103,12 @@ export function Avatar({ className = 'avatar' }: { className?: string }) {
       className={className}
       // with the You page hidden by the admin, the avatar opens My Profile
       to={you.page ? '/me' : '/household/me'}
-      aria-label={t('components.Layout.UserDropdown.myprofile', 'Profile')}
+      // it opens the You page, so it says so (members saw "Profile" next to the You tab)
+      aria-label={
+        you.page
+          ? t('components.Layout.Sidebar.you', 'You')
+          : t('components.Layout.UserDropdown.myprofile', 'Profile')
+      }
     >
       <AvatarContent
         key={user?.id}
@@ -133,6 +137,12 @@ export default function Shell({ children }: { children: ReactNode }) {
     enabledMediaCategories?: Record<string, boolean>;
   }>(user ? `/user/${user.id}/settings/main` : null);
   const swipeEnabled = swipeSettings.data?.swipeEnabled;
+  // menu entries show only when the feature works for this account
+  const swipeAvailable = useSwipeAvailable(user?.permissions, !!swipeEnabled);
+  const collectorPicks = useCollectorPicksAvailable(user?.permissions);
+  const bookRecommendations = useBookRecommendationsAvailable(
+    user?.permissions
+  );
   const refreshPublicSettings = swipeSettings.refresh;
   useEffect(() => {
     window.addEventListener('lumen-settings-updated', refreshPublicSettings);
@@ -755,7 +765,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             </Fragment>
           ))}
           {extras.ready &&
-            canUseRequestAccess(user?.permissions) &&
+            bookRecommendations &&
             (categoryVisible('/books') || categoryVisible('/audiobooks')) && (
               <NavLink
                 to={
@@ -771,7 +781,7 @@ export default function Shell({ children }: { children: ReactNode }) {
               </NavLink>
             )}
           {extras.ready &&
-            canUseRequestAccess(user?.permissions) &&
+            collectorPicks &&
             extras.categoryEnabled('music') && (
               <NavLink
                 to="/music/collectors"
@@ -808,13 +818,13 @@ export default function Shell({ children }: { children: ReactNode }) {
               <div className="lbl">
                 {t('lumen.nav.administration', 'Administration')}
               </div>
-              <Link to="/me/lumen">
+              <Link to="/admin/lumen">
                 <Icon name="lock" />
-                {t('lumen.nav.lumenSettings', 'Lumen Settings')}
+                {t('lumen.nav.lumenSettings', 'Member experience')}
               </Link>
               <Link to="/admin">
                 <Icon name="list" />
-                {t('lumen.nav.seerrAdministration', 'SeerrNG Administration')}
+                {t('lumen.nav.seerrAdministration', 'Administration')}
               </Link>
               <Link to="/admin/users">
                 <Icon name="user" />
@@ -823,6 +833,17 @@ export default function Shell({ children }: { children: ReactNode }) {
             </>
           )}
           <div className="lbl">{t('components.Layout.Sidebar.you', 'You')}</div>
+          {you.page && (
+            <NavLink
+              to="/me"
+              end
+              onClick={toTop('/me')}
+              className={({ isActive }) => (isActive ? 'active' : '')}
+            >
+              <Icon name="user" />
+              {t('components.Layout.Sidebar.you', 'You')}
+            </NavLink>
+          )}
           {!isAdministrator(user?.permissions) &&
             ((user?.permissions ?? 0) & 8) !== 0 && (
               <NavLink
@@ -917,7 +938,7 @@ export default function Shell({ children }: { children: ReactNode }) {
               {t('lumen.gameLibrary.myGames', 'My Games')}
             </NavLink>
           )}
-          {swipeEnabled && canUseRequestAccess(user?.permissions) && (
+          {swipeAvailable && (
             <NavLink to="/swipe">
               <Icon name="star" />
               {t('components.Layout.Sidebar.swipe', 'Swipe')}
@@ -1113,6 +1134,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             </div>
           </div>
           <main className="view" id="view">
+            <SettingsAnchorEffect />
             {user?.warnings?.includes('mediaServerSignInRequired') && (
               <p className="note" role="status">
                 {t(
@@ -1198,9 +1220,8 @@ export function Placeholder({ title }: { title: string }) {
   const { t } = useLumenLocale();
   const { seerrPublicUrl } = usePrefs();
   const { user } = useAuth();
-  const lockedToLumen =
-    usePublicSettings()?.lockLumenForNonAdmins &&
-    !isAdministrator(user?.permissions);
+  // the full interface is an admin tool: only admins get its link
+  const showFullSeerr = isAdministrator(user?.permissions);
   return (
     <>
       <header className="ph">
@@ -1221,7 +1242,7 @@ export function Placeholder({ title }: { title: string }) {
         <Link to="/" style={{ color: 'var(--accent)' }}>
           {t('lumen.shell.backToDiscover', 'Back to Discover')}
         </Link>{' '}
-        {!lockedToLumen && (
+        {showFullSeerr && (
           <>
             {t('lumen.shell.or', 'or')}{' '}
             <a
