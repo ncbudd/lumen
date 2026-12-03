@@ -13,11 +13,14 @@ import {
   bookArt,
   bookDetailPath,
   englishAudioEdition,
+  failedBookRequest,
   hardcoverWorkId,
   mediaLink,
   MediaStatus,
   plexUrl,
   requestBook,
+  retryRequest,
+  retryRequestIdFrom,
   titleOf,
   tmdbImg,
   yearOf,
@@ -46,7 +49,8 @@ import { Icon, type IconName } from '../icons';
 import { scrollBehavior } from '../motion';
 import { seriesRequestSummary } from '../seriesRequestSummary';
 import { onSessionReset, sessionGeneration } from '../sessionState';
-import { usePrefs } from '../settings';
+import { useExperience, usePrefs } from '../settings';
+import { focusSettingAnchor } from '../settings/settingAnchor';
 import {
   isSharedVideoCopy,
   useVideoAvailability,
@@ -54,7 +58,7 @@ import {
   type AvailabilityMode,
 } from '../videoAvailability';
 import { canRequestBook } from './detail';
-import { usePhone } from './PhoneFilters';
+import { isPhoneNow } from './PhoneFilters';
 import { useQuickRequest } from './requestSheet';
 import { useToast } from './toast';
 import { VideoRatingsPopover } from './VideoRatings';
@@ -468,6 +472,11 @@ export function TitleCard({
   const toast = useToast();
   const { prefs } = usePrefs();
   const tv = it.mediaType === 'tv';
+  // Profiles are presentation, never permission: the server keeps enforcing permissions and profiles can only hide, never grant.
+  const experience = useExperience();
+  const canChooseSeasons = tv && experience.features.requesting.seasonPicker;
+  const canQuickRequest =
+    prefs.hoverRequest && experience.features.requesting.quickRequest;
   const titleMode = useCardTitleMode(tv ? 'tv' : 'movie');
   const availability = useVideoAvailability();
   const media = it.mediaInfo;
@@ -546,29 +555,36 @@ export function TitleCard({
   ]
     .filter(Boolean)
     .join(' · ');
-  const quick = useQuickRequest(it, (is4k, series, quotaException) => {
-    markRequested(is4k ? '4K Requested' : 'Requested');
-    setRequestedQuality(is4k ? '4K' : 'HD');
-    toast(
-      quotaException
-        ? t(
-            'lumen.requestSummary.approvalRequested',
-            'Approval requested for {title}',
-            {
-              title: titleOf(it),
-            }
-          )
-        : tv
-          ? seriesRequestSummary(titleOf(it), series, is4k, t)
-          : t(
-              is4k
-                ? 'lumen.requestSummary.movieRequested4k'
-                : 'lumen.requestSummary.movieRequested',
-              is4k ? 'Requested {title} in 4K' : 'Requested {title}',
-              { title: titleOf(it) }
+  const quick = useQuickRequest(
+    it,
+    (is4k, series, quotaException) => {
+      markRequested(is4k ? '4K Requested' : 'Requested');
+      setRequestedQuality(is4k ? '4K' : 'HD');
+      toast(
+        quotaException
+          ? t(
+              'lumen.requestSummary.approvalRequested',
+              'Approval requested for {title}',
+              {
+                title: titleOf(it),
+              }
             )
-    );
-  });
+          : tv
+            ? seriesRequestSummary(titleOf(it), series, is4k, t)
+            : t(
+                is4k
+                  ? 'lumen.requestSummary.movieRequested4k'
+                  : 'lumen.requestSummary.movieRequested',
+                is4k ? 'Requested {title} in 4K' : 'Requested {title}',
+                { title: titleOf(it) }
+              )
+      );
+    },
+    () => {
+      markRequested('');
+      setRequestedQuality(undefined);
+    }
+  );
   const [request, busy] = useBusy(quick.request);
   // The Request button sits in an overlay that only shows on hover or focus. While the sheet is
   // open the poster has neither, so keep the overlay up until focus is back on the button.
@@ -612,7 +628,7 @@ export function TitleCard({
         <StatLabel s={s} />
       </button>
     );
-  else if (tv && !prefs.wholeSeriesDefault)
+  else if (canChooseSeasons && !prefs.wholeSeriesDefault)
     qb = (
       <Link
         className="qbtn go"
@@ -637,7 +653,7 @@ export function TitleCard({
             ? t('lumen.cards.requestEarly', 'Request early')
             : t('components.Common.FormatRequestControl.request', 'Request')}
         </button>
-        {tv && (
+        {canChooseSeasons && (
           <Link
             className="qbtn ghost"
             to={detailHref + '#seasons'}
@@ -679,10 +695,10 @@ export function TitleCard({
           onClick={saveDiscoverContext}
           aria-label={titleOf(it)}
         />
-        {prefs.hoverRequest &&
+        {canQuickRequest &&
           quick.allowed &&
           !s &&
-          (!tv || prefs.wholeSeriesDefault) && (
+          (!canChooseSeasons || prefs.wholeSeriesDefault) && (
             <TouchQuick
               label={`Request ${titleOf(it)}${tv ? ' (entire series)' : ''}`}
               onClick={request}
@@ -696,7 +712,7 @@ export function TitleCard({
           touch
         />
         <div className="qa">
-          {prefs.hoverRequest && (
+          {canQuickRequest && (
             <>
               <div className="qt">{titleOf(it)}</div>
               <div className="qm">{qm}</div>
@@ -723,13 +739,15 @@ export function TitleCard({
       </Link>
       <div className="m">
         <span className="card-meta">{m}</span>
-        <VideoRatingsPopover
-          mediaType={tv ? 'tv' : 'movie'}
-          id={it.id}
-          voteAverage={it.voteAverage}
-          voteCount={it.voteCount}
-          title={titleOf(it)}
-        />
+        {experience.features.discover.ratingsPopover && (
+          <VideoRatingsPopover
+            mediaType={tv ? 'tv' : 'movie'}
+            id={it.id}
+            voteAverage={it.voteAverage}
+            voteCount={it.voteCount}
+            title={titleOf(it)}
+          />
+        )}
       </div>
       {quick.sheet}
     </div>
@@ -741,8 +759,15 @@ export function BookCard({ b }: { b: BookResult }) {
   const titleMode = useCardTitleMode('book');
   const audio = b.bookFormat === 'audiobook';
   const { prefs } = usePrefs();
+  // Profiles are presentation, never permission: the server keeps enforcing permissions and profiles can only hide, never grant.
+  const experience = useExperience();
+  const allowNarrator =
+    prefs.narratorChoice && experience.features.requesting.narratorChoice;
+  const allowQuickRequest =
+    prefs.hoverRequest && experience.features.requesting.quickRequest;
   const { user } = useAuth();
-  const mayRequest = canRequestBook(user?.permissions);
+  const mayRequest =
+    canRequestBook(user?.permissions) && experience.features.requestTypes.book;
   const toast = useToast();
   const states = useBookStates();
   const format = audio ? 'audiobook' : 'ebook';
@@ -783,9 +808,38 @@ export function BookCard({ b }: { b: BookResult }) {
             }
           : null);
   // narrator choice off (admin or personal setting) = one straight request, no picker
-  const straight = !audio || !prefs.narratorChoice;
+  const straight = !audio || !allowNarrator;
+  // the viewer's own failed request for this format is retried, never requested twice
+  const [retryId, setRetryId] = useState<number>();
+  const failedId = mayRequest
+    ? (retryId ?? failedBookRequest(b.mediaInfo, format)?.id)
+    : undefined;
+  const retryFailed = async () => {
+    if (!failedId) return;
+    try {
+      await retryRequest(failedId);
+      setRetryId(undefined);
+      markRequested();
+      dropBookStates();
+      toast(
+        t('lumen.cards.bookRetrying', 'Trying {title} again · {format}', {
+          title: b.title,
+          format: formatLabel,
+        })
+      );
+    } catch (e) {
+      toast(
+        friendlyError(
+          e,
+          t('lumen.cards.retryFailed', 'Couldn’t try this request again'),
+          t
+        )
+      );
+    }
+  };
   const go = async () => {
     if (!mayRequest) return;
+    if (failedId) return retryFailed();
     try {
       await requestBook(
         b.id,
@@ -802,12 +856,32 @@ export function BookCard({ b }: { b: BookResult }) {
         })
       );
     } catch (e) {
+      const earlier = retryRequestIdFrom(e);
+      if (earlier) {
+        setRetryId(earlier);
+        toast(
+          t(
+            'lumen.cards.retryInstead',
+            'Your earlier request for {title} didn’t go through. Use Retry to try it again.',
+            { title: b.title }
+          )
+        );
+        return;
+      }
       toast(
         friendlyError(e, t('lumen.error.requestFailed', 'Request failed'), t)
       );
     }
   };
   const [request, busy] = useBusy(go);
+  const retryLabel = t(
+    'lumen.cards.retryBookLabel',
+    'Retry {title} ({format})',
+    {
+      title: b.title,
+      format: formatLabel,
+    }
+  );
   const href = bookDetailPath(b.id, format, b.title);
   const series = b.series?.[0];
   return (
@@ -826,23 +900,25 @@ export function BookCard({ b }: { b: BookResult }) {
             results), so no corner badge; the request still says "anyway" */}
         <Glyph s={ownershipUnknown ? null : s} />
         <Link className="hit" to={href} aria-label={b.title} />
-        {prefs.hoverRequest &&
+        {allowQuickRequest &&
           mayRequest &&
           (!s || ownershipUnknown) &&
-          straight && (
+          (straight || !!failedId) && (
             <TouchQuick
               label={
-                ownershipUnknown
-                  ? t(
-                      'lumen.cards.requestBookAnywayLabel',
-                      'Request {title} anyway; library status is unknown',
-                      { title: b.title }
-                    )
-                  : t(
-                      'lumen.cards.requestBookFormatLabel',
-                      'Request {title} ({format})',
-                      { title: b.title, format: formatLabel }
-                    )
+                failedId
+                  ? retryLabel
+                  : ownershipUnknown
+                    ? t(
+                        'lumen.cards.requestBookAnywayLabel',
+                        'Request {title} anyway; library status is unknown',
+                        { title: b.title }
+                      )
+                    : t(
+                        'lumen.cards.requestBookFormatLabel',
+                        'Request {title} ({format})',
+                        { title: b.title, format: formatLabel }
+                      )
               }
               onClick={request}
               busy={busy}
@@ -855,7 +931,7 @@ export function BookCard({ b }: { b: BookResult }) {
           touch
         />
         <div className="qa">
-          {prefs.hoverRequest && mayRequest && (
+          {allowQuickRequest && mayRequest && (
             <>
               <div className="qt">{b.title}</div>
               <div className="qm">
@@ -881,7 +957,7 @@ export function BookCard({ b }: { b: BookResult }) {
                         ? t('lumen.cards.listen', 'Listen')
                         : t('lumen.cards.read', 'Read')}
                     </Link>
-                    {audio && prefs.narratorChoice && (
+                    {audio && allowNarrator && (
                       <Link
                         className="qbtn ghost"
                         to={href + '#narr'}
@@ -902,6 +978,16 @@ export function BookCard({ b }: { b: BookResult }) {
                   <button className="qbtn done" disabled>
                     <Icon name={s.ico} size="sm" />
                     <StatLabel s={s} />
+                  </button>
+                ) : failedId ? (
+                  <button
+                    className="qbtn go"
+                    disabled={busy}
+                    onClick={request}
+                    aria-label={retryLabel}
+                  >
+                    <Icon name="refresh" size="sm" />
+                    {t('lumen.cards.retry', 'Retry')}
                   </button>
                 ) : straight ? (
                   <button className="qbtn go" disabled={busy} onClick={request}>
@@ -965,6 +1051,8 @@ export function FeatCard({
   const playbackMedia = videoPlaybackMedia(it.mediaInfo, availability);
   const toast = useToast();
   const { prefs } = usePrefs();
+  // Profiles are presentation, never permission: the server keeps enforcing permissions and profiles can only hide, never grant.
+  const experience = useExperience();
   const [done, setDone] = useState('');
   const mm = [
     yearOf(it),
@@ -981,28 +1069,32 @@ export function FeatCard({
   ]
     .filter(Boolean)
     .join(' · ');
-  const quick = useQuickRequest(it, (is4k, series, quotaException) => {
-    setDone(is4k ? '4K Requested' : 'Requested');
-    toast(
-      quotaException
-        ? t(
-            'lumen.requestSummary.approvalRequested',
-            'Approval requested for {title}',
-            {
-              title: titleOf(it),
-            }
-          )
-        : tv
-          ? seriesRequestSummary(titleOf(it), series, is4k, t)
-          : t(
-              is4k
-                ? 'lumen.requestSummary.movieRequested4k'
-                : 'lumen.requestSummary.movieRequested',
-              is4k ? 'Requested {title} in 4K' : 'Requested {title}',
-              { title: titleOf(it) }
+  const quick = useQuickRequest(
+    it,
+    (is4k, series, quotaException) => {
+      setDone(is4k ? '4K Requested' : 'Requested');
+      toast(
+        quotaException
+          ? t(
+              'lumen.requestSummary.approvalRequested',
+              'Approval requested for {title}',
+              {
+                title: titleOf(it),
+              }
             )
-    );
-  });
+          : tv
+            ? seriesRequestSummary(titleOf(it), series, is4k, t)
+            : t(
+                is4k
+                  ? 'lumen.requestSummary.movieRequested4k'
+                  : 'lumen.requestSummary.movieRequested',
+                is4k ? 'Requested {title} in 4K' : 'Requested {title}',
+                { title: titleOf(it) }
+              )
+      );
+    },
+    () => setDone('')
+  );
   const [request, busy] = useBusy(quick.request);
   return (
     <div className="feat">
@@ -1057,12 +1149,15 @@ export function FeatCard({
                 {done || <StatLabel s={shown} />}
               </span>
             )
-          ) : quick.allowed && tv && !prefs.wholeSeriesDefault ? (
+          ) : quick.allowed &&
+            tv &&
+            experience.features.requesting.seasonPicker &&
+            !prefs.wholeSeriesDefault ? (
             <Link className="btn go" to={`/tv/${it.id}#seasons`}>
               <Icon name="list" size="sm" />
               {t('lumen.accessibility.chooseSeasons', 'Choose seasons')}
             </Link>
-          ) : quick.allowed ? (
+          ) : quick.allowed && experience.features.requesting.quickRequest ? (
             <button className="btn go" disabled={busy} onClick={request}>
               <Icon name="plus" size="sm" />
               {tv
@@ -1172,10 +1267,7 @@ export function FoldSections({ children }: { children: ReactNode }) {
   return <FoldContext.Provider value={true}>{children}</FoldContext.Provider>;
 }
 export function openSection(id: string) {
-  const node = document.getElementById(id);
-  const fold = node?.querySelector(':scope > details.phone-section');
-  if (fold instanceof HTMLDetailsElement) fold.open = true;
-  node?.scrollIntoView({ block: 'start' });
+  focusSettingAnchor(id);
 }
 
 export function Section({
@@ -1192,7 +1284,10 @@ export function Section({
   children: ReactNode;
 }) {
   const fold = useContext(FoldContext);
-  const phone = usePhone();
+  // Folded and open sections are different element trees, so switching between them remounts
+  // everything inside and throws away unsaved edits. A rotated phone, a resized window or a
+  // full-page screenshot crosses the phone width, so the choice is made once per section.
+  const [phone] = useState(isPhoneNow);
   if (fold && phone)
     return (
       <section id={id} className="phone-fold">

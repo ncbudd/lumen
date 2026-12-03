@@ -44,6 +44,7 @@ import {
   DetailTop,
   Facts,
   Pill,
+  useCollectorPicksAvailable,
   VideoDisclosure,
 } from '../components/detail';
 import {
@@ -60,6 +61,7 @@ import FollowButton from '../components/FollowButton';
 import { GenrePicker } from '../components/GenrePicker';
 import IndexerSearchLink from '../components/IndexerSearchLink';
 import { ManageMediaAction } from '../components/ManageMediaSheet';
+import { NotOnYourAccount } from '../components/MemberNotice';
 import { MoreActions } from '../components/MoreActions';
 import MusicEditionCompare from '../components/MusicEditionCompare';
 import {
@@ -113,6 +115,7 @@ import {
   fmtTrack,
   hasAurralMusicService,
   hasMusicPagesService,
+  musicAccess,
   requestExtra,
   type Album,
   type AlbumDetails,
@@ -123,9 +126,11 @@ import {
   type AurralTrendingResponse,
   type TrackRequestStatus,
 } from '../extras';
+import { canViewFollowing } from '../followPermissions';
 import { useApi, usePaged, usePublicSettings } from '../hooks';
 import { pluralMessage, useLumenLocale } from '../i18n';
 import { Icon } from '../icons';
+import { canReadIssues } from '../issuePermissions';
 import { openPlayer } from '../musicPlayback';
 import {
   isAlbumDownloading,
@@ -145,6 +150,7 @@ import {
 } from '../recentSearches';
 import { apiQueryString } from '../searchParams';
 import { isMusicSearchable, musicSearchPath } from '../searchSuggest';
+import { useExperience } from '../settings';
 import { useLiveMediaProgress } from '../useLiveDownloadProgress';
 import { AssociationLink } from './Associations';
 
@@ -291,7 +297,9 @@ function MusicRequestSheet({
       targets.some(
         (target) =>
           target.serviceType === 'lidarr' &&
-          target.serverId === selectedServerId
+          (typeof target.serverId === 'number'
+            ? target.serverId === selectedServerId
+            : target.format?.toUpperCase() === quality.toUpperCase())
       )
     );
   });
@@ -573,7 +581,9 @@ function MusicFormatRequestActions({
               targets.some(
                 (target) =>
                   target.serviceType === 'lidarr' &&
-                  target.serverId === configured.id
+                  (typeof target.serverId === 'number'
+                    ? target.serverId === configured.id
+                    : target.format?.toUpperCase() === quality.toUpperCase())
               )
             );
           });
@@ -957,6 +967,20 @@ const SEARCH_TABS: readonly SearchTab[] = [
 const isSearchable = isMusicSearchable;
 
 export function Music() {
+  const { user } = useAuth();
+  const { t } = useLumenLocale();
+  if (user && !musicAccess(user.permissions)) {
+    return (
+      <ExtraGate k="music">
+        <ExtraHeader title={t('lumen.music.title', 'Music')} />
+        <NotOnYourAccount />
+      </ExtraGate>
+    );
+  }
+  return <MusicCatalog />;
+}
+
+function MusicCatalog() {
   const phone = usePhone();
   const { t, locale } = useLumenLocale();
   const navigate = useNavigate();
@@ -1095,6 +1119,7 @@ export function Music() {
   const canRequestSongs =
     canRequest && Boolean(publicSettings?.trackRequestsEnabled);
   const aurralEnabled = aurralConfigured && canRequest;
+  const collectorPicks = useCollectorPicksAvailable(user?.permissions);
   const aurralSearch = useApi<AurralSearchResponse>(
     aurralEnabled && trimmedQuery && searchable
       ? musicSearchPath(trimmedQuery)
@@ -1547,28 +1572,32 @@ export function Music() {
     </>
   );
 
-  const shortcuts = (
+  const shortcuts = (canRequest || collectorPicks) && (
     <div
       className="chips wrap music-head-chips"
       aria-label={t('lumen.music.shortcuts', 'Music shortcuts')}
     >
-      <Link className="chip" to="/music/playlist-import">
-        <Icon name="plus" size="sm" />
-        {t('lumen.music.importPlaylist', 'Import Playlist')}
-      </Link>
+      {canRequest && (
+        <Link className="chip" to="/music/playlist-import">
+          <Icon name="plus" size="sm" />
+          {t('lumen.music.importPlaylist', 'Import Playlist')}
+        </Link>
+      )}
       {canUseRequestAccess(user?.permissions) && (
-        <>
-          <Link className="chip" to="/share">
-            {t('components.Layout.Sidebar.share', 'Share & Identify')}
-          </Link>
-          <Link className="chip" to="/following">
-            {t('components.Layout.Sidebar.following', 'Following')}
-          </Link>
-          <Link className="chip" to="/music/collectors">
-            <Icon name="star" size="sm" />
-            {t('lumen.music.collectorPicks', 'Collector Picks')}
-          </Link>
-        </>
+        <Link className="chip" to="/share">
+          {t('components.Layout.Sidebar.share', 'Share & Identify')}
+        </Link>
+      )}
+      {canViewFollowing(user?.permissions) && (
+        <Link className="chip" to="/following">
+          {t('components.Layout.Sidebar.following', 'Following')}
+        </Link>
+      )}
+      {collectorPicks && (
+        <Link className="chip" to="/music/collectors">
+          <Icon name="star" size="sm" />
+          {t('lumen.music.collectorPicks', 'Collector Picks')}
+        </Link>
       )}
     </div>
   );
@@ -1579,7 +1608,7 @@ export function Music() {
         <ExtraHeader
           title={t('lumen.music.title', 'Music')}
           sub={
-            aurralAvailable
+            aurralAvailable || !canRequest
               ? undefined
               : t(
                   'lumen.music.subtitle',
@@ -1610,6 +1639,36 @@ export function Music() {
               }
             />
           </div>
+          {!trimmedQuery && recent.length > 0 && (
+            <div
+              className="chips music-recent-row"
+              role="group"
+              aria-label={t('lumen.music.recentSearches', 'Recent searches')}
+            >
+              <span className="music-recent-label">
+                {t('lumen.music.recentSearches', 'Recent searches')}
+              </span>
+              {recent.map((term) => (
+                <Link
+                  key={term}
+                  className="chip"
+                  to={`/music?q=${encodeURIComponent(term)}`}
+                >
+                  {term}
+                </Link>
+              ))}
+              <button
+                type="button"
+                className="chip music-recent-clear"
+                onClick={() => {
+                  clearRecentSearches('music');
+                  setRecent([]);
+                }}
+              >
+                {t('lumen.music.clearRecent', 'Clear')}
+              </button>
+            </div>
+          )}
         </ExtraHeader>
         {!trimmedQuery && !showingAurralDiscovery && shortcuts}
 
@@ -2068,39 +2127,6 @@ export function Music() {
               {homeTab === 'discover' && (
                 <>
                   {renderCatalogControls()}
-                  {recent.length > 0 && (
-                    <div
-                      className="chips music-recent-row"
-                      role="group"
-                      aria-label={t(
-                        'lumen.music.recentSearches',
-                        'Recent searches'
-                      )}
-                    >
-                      <span className="music-recent-label">
-                        {t('lumen.music.recentSearches', 'Recent searches')}
-                      </span>
-                      {recent.map((q) => (
-                        <Link
-                          key={q}
-                          className="chip"
-                          to={`/music?q=${encodeURIComponent(q)}`}
-                        >
-                          {q}
-                        </Link>
-                      ))}
-                      <button
-                        type="button"
-                        className="chip music-recent-clear"
-                        onClick={() => {
-                          clearRecentSearches('music');
-                          setRecent([]);
-                        }}
-                      >
-                        {t('lumen.music.clearRecent', 'Clear')}
-                      </button>
-                    </div>
-                  )}
                   {!catalogOpen && (
                     <>
                       {aurralTrending.error && !aurralTrending.data && (
@@ -2330,6 +2356,19 @@ const TRACK_PREVIEW = 10;
 export function AlbumDetail() {
   const { id } = useParams();
   const { user } = useAuth();
+  const { t } = useLumenLocale();
+  if (
+    user &&
+    !musicAccess(user.permissions) &&
+    !canReadIssues(user.permissions)
+  ) {
+    return (
+      <ExtraGate k="music">
+        <ExtraHeader title={t('lumen.music.title', 'Music')} />
+        <NotOnYourAccount />
+      </ExtraGate>
+    );
+  }
   // a fresh page per album: no state carries over from the last one. The
   // downloads poll lets its songs say Downloading, as on the other pages.
   return (
@@ -2347,6 +2386,7 @@ function AlbumDetailPage() {
   const { t, locale } = useLumenLocale();
   const { id } = useParams();
   const { user } = useAuth();
+  const experience = useExperience();
   const publicSettings = usePublicSettings();
   const aurralConfigured = useAurralConfigured();
   const {
@@ -2471,9 +2511,11 @@ function AlbumDetailPage() {
     }
   }
   const artistContributors = [...contributors.values()];
+  const mayRequestMusic =
+    canRequestMusic(user?.permissions) &&
+    experience.features.requestTypes.music !== false;
   const canRequestTrack =
-    Boolean(publicSettings?.trackRequestsEnabled) &&
-    canRequestMusic(user?.permissions);
+    Boolean(publicSettings?.trackRequestsEnabled) && mayRequestMusic;
   const availableTrackIds = new Set(
     [
       ...(a.trackAvailability?.mp3 ?? []),
@@ -2556,9 +2598,8 @@ function AlbumDetailPage() {
           ico: 'clock',
         }
       : s;
-  // Aurral takes one request per album; Lidarr setups keep the MP3/FLAC choice
   const main =
-    !canRequestMusic(user?.permissions) ||
+    !mayRequestMusic ||
     aurralConfigured === undefined ? null : !aurralConfigured ? (
       <MusicFormatRequestActions album={a} refresh={refresh} />
     ) : fullyOwned ? null : (
@@ -2798,19 +2839,17 @@ function AlbumDetailPage() {
               (!headerStat || (partlyOwned && headerStat.k === 'ok')) && (
                 <span className="pc music-album-get">{main}</span>
               )}
-            {aurralConfigured === false &&
-              canRequestMusic(user?.permissions) &&
-              a.artist.id && (
-                <Link
-                  className="btn btn-tonal btn-sm"
-                  to={`/collections/music/${encodeURIComponent(a.artist.id)}?view=discography&albumId=${encodeURIComponent(a.id)}`}
-                >
-                  {t(
-                    'components.MusicDetails.requestdiscography',
-                    'Request Discography'
-                  )}
-                </Link>
-              )}
+            {aurralConfigured === false && mayRequestMusic && a.artist.id && (
+              <Link
+                className="btn btn-tonal btn-sm"
+                to={`/collections/music/${encodeURIComponent(a.artist.id)}?view=discography&albumId=${encodeURIComponent(a.id)}`}
+              >
+                {t(
+                  'components.MusicDetails.requestdiscography',
+                  'Request Discography'
+                )}
+              </Link>
+            )}
             {a.artist.id && (
               <Link
                 className="btn btn-tonal"
@@ -3209,15 +3248,34 @@ function AlbumDetailPage() {
       <SimilarArtists
         path={`/music/${encodeURIComponent(id ?? '')}/artist-similar`}
       />
-      <MusicEditionCompare releaseGroupId={a.id} />
+      {/* comparing editions is for choosing one to request */}
+      {canRequestMusic(user?.permissions) && (
+        <MusicEditionCompare releaseGroupId={a.id} />
+      )}
     </ExtraGate>
   );
 }
 
 export function Artist() {
+  const { user } = useAuth();
+  if (user && !musicAccess(user.permissions)) {
+    return (
+      <ExtraGate k="music">
+        <NotOnYourAccount />
+      </ExtraGate>
+    );
+  }
+  return <ArtistPage />;
+}
+
+function ArtistPage() {
   const { t } = useLumenLocale();
   const { id = '' } = useParams();
   const { user } = useAuth();
+  const experience = useExperience();
+  const mayRequestMusic =
+    canRequestMusic(user?.permissions) &&
+    experience.features.requestTypes.music !== false;
   const publicSettings = usePublicSettings();
   const musicServices = useApi<MusicServiceSummary[]>(
     user ? '/service/music' : null
@@ -3419,7 +3477,7 @@ export function Artist() {
                 },
               }}
             />
-            {canRequestMusic(user?.permissions) && (
+            {mayRequestMusic && (
               <Link
                 className="btn btn-tonal btn-sm"
                 to={`/collections/music/${encodeURIComponent(id)}?view=discography`}
@@ -3463,7 +3521,7 @@ export function Artist() {
                 maxItems={8}
                 canRequest={
                   Boolean(publicSettings?.trackRequestsEnabled) &&
-                  canRequestMusic(user?.permissions)
+                  mayRequestMusic
                 }
               />
             </Section>

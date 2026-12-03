@@ -27,6 +27,7 @@ import { useApi } from '../hooks';
 import { useLumenLocale } from '../i18n';
 import { Icon, type IconName } from '../icons';
 import { sessionGeneration } from '../sessionState';
+import { useExperience } from '../settings';
 import { Glyph, type Stat } from './cards';
 import { ClampText } from './ClampText';
 import { useToast } from './toast';
@@ -745,6 +746,47 @@ export const canViewAllRequests = (permissions?: number) =>
 export const canUseRequestAccess = (permissions?: number) =>
   (permissionBits(permissions) & REQUEST_ACCESS) !== 0;
 export const canUseShare = canUseRequestAccess;
+// "can request something": the general Request permission or any per-kind one.
+// Invited members only get per-kind permissions (the general one would open
+// every category), so features not tied to one kind check this instead.
+const ANY_REQUEST =
+  ADMIN_REQUEST |
+  32n | // request
+  262144n | // movies
+  524288n | // series
+  4294967296n | // music
+  34359738368n | // books
+  274877906944n | // comics
+  2199023255552n | // magazines
+  35184372088832n; // sports
+export const canRequestAnything = (permissions?: number) =>
+  (BigInt(permissionBits(permissions)) & ANY_REQUEST) !== 0n;
+
+// Menu entries for features that may be off or empty for this account: each
+// asks the server's cheap check once, and the entry shows only when it says yes.
+export function useSwipeAvailable(permissions?: number, enabled = true) {
+  const status = useApi<{ mediaTypes?: string[] }>(
+    enabled && canRequestAnything(permissions) ? '/swipe/status' : null
+  );
+  return !!status.data?.mediaTypes?.length;
+}
+export function useCollectorPicksAvailable(permissions?: number) {
+  // admins always get the entry: its page tells them how to turn it on
+  const admin = (permissionBits(permissions) & 2) !== 0;
+  const feed = useApi<{ available?: boolean }>(
+    canRequestMusic(permissions) && !admin ? '/collectors?check=1' : null
+  );
+  return admin || feed.data?.available === true;
+}
+export function useBookRecommendationsAvailable(permissions?: number) {
+  const allowed = canRequestBook(permissions);
+  // admins can always open it: the page tells them how to connect Hardcover
+  const admin = (permissionBits(permissions) & 2) !== 0;
+  const check = useApi<{ available?: boolean }>(
+    allowed && !admin ? '/book-recommendations?check=1' : null
+  );
+  return allowed && (admin || check.data?.available === true);
+}
 
 /** Share & Identify links show only while the server has Share to Request turned on. */
 export function useShareAvailable(permissions?: number) {
@@ -816,7 +858,11 @@ export function AdvancedOptions({
 }) {
   const { t } = useLumenLocale();
   const { user } = useAuth();
-  const allowed = canChooseRequestOptions(user?.permissions);
+  // Profiles are presentation, never permission: the server keeps enforcing permissions and profiles can only hide, never grant.
+  const experience = useExperience();
+  const allowed =
+    canChooseRequestOptions(user?.permissions) &&
+    experience.features.requesting.serverQualityPicker;
   const svc = kind === 'movie' ? 'radarr' : kind === 'tv' ? 'sonarr' : 'lidarr';
   const [open, setOpen] = useState(inline);
   const [servers, setServers] = useState<Server[] | null>(null);
