@@ -6,7 +6,8 @@
 # mirrors lumen/, so each job first fetches src/, server/, config/ and the root package.json
 # and tsconfig.json from the SeerrNG commit named in UPSTREAM, the one lumen/ was synced from.
 #
-# The browser suite runs in four shards so each one finishes well inside the job limit.
+# The browser suite runs in eight shards so a full run finishes in a few minutes.
+# A manual run can test a branch against a SeerrNG fork branch with matching server changes.
 name: Lumen tests
 
 on:
@@ -22,6 +23,15 @@ on:
       - 'lumen/**'
       - 'UPSTREAM'
   workflow_dispatch:
+    inputs:
+      seerrng_repo:
+        description: SeerrNG repo to build against (owner/seerrng)
+        required: false
+        default: snapetech-org/seerrng
+      seerrng_ref:
+        description: Branch, tag or commit in that repo (empty = the UPSTREAM commit)
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -36,6 +46,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Fetch the SeerrNG files Lumen builds against
+        env:
+          SEERRNG_REPO: ${{ inputs.seerrng_repo }}
+          SEERRNG_REF: ${{ inputs.seerrng_ref }}
         run: bash .github/scripts/fetch-seerrng-files.sh
       - uses: actions/setup-node@v4
         with:
@@ -56,18 +69,21 @@ jobs:
         run: npm test
 
   browser:
-    name: Browser tests (shard ${{ matrix.shard }}/4)
+    name: Browser tests (shard ${{ matrix.shard }}/8)
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Fetch the SeerrNG files Lumen builds against
+        env:
+          SEERRNG_REPO: ${{ inputs.seerrng_repo }}
+          SEERRNG_REF: ${{ inputs.seerrng_ref }}
         run: bash .github/scripts/fetch-seerrng-files.sh
       - uses: actions/setup-node@v4
         with:
@@ -85,7 +101,7 @@ jobs:
         run: npx --no-install playwright install --with-deps chromium
       - name: Browser tests in desktop, phone and tablet viewports
         working-directory: lumen
-        run: npm run test:browser -- --workers=2 --shard=${{ matrix.shard }}/4
+        run: npm run test:browser -- --workers=2 --shard=${{ matrix.shard }}/8
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
