@@ -13,7 +13,7 @@ import { usePublicSettings } from '../hooks';
 import { useLumenLocale } from '../i18n';
 import { Icon, type IconName } from '../icons';
 import type { ManagedMediaType } from '../mediaIdentity';
-import { usePrefs } from '../settings';
+import { useExperience, usePrefs } from '../settings';
 import {
   Glyph,
   QualityStatusGlyphs,
@@ -25,6 +25,7 @@ import {
   type Stat,
 } from './cards';
 import { Pill } from './detail';
+import { NotAvailableHere } from './MemberNotice';
 import { useSuggestionCombobox } from './SearchSuggestions';
 import { Avatar, fullSeerrUrl } from './Shell';
 import { useToast } from './toast';
@@ -177,6 +178,7 @@ export function ExtraCard({
   const toast = useToast();
   const { t } = useLumenLocale();
   const { prefs } = usePrefs();
+  const experience = useExperience();
   const runQuick = async () => {
     if (!quick || quickBusy.current || quickState === 'done') return;
     quickBusy.current = true;
@@ -203,7 +205,11 @@ export function ExtraCard({
     }
   };
   const showQuick =
-    Boolean(quick) && prefs.hoverRequest && !stat && quickState !== 'done';
+    Boolean(quick) &&
+    prefs.hoverRequest &&
+    experience.features.requesting.quickRequest &&
+    !stat &&
+    quickState !== 'done';
   return (
     <div
       className={`poster ${shape || ''}`}
@@ -485,9 +491,8 @@ export function ExtraGate({ k, children }: { k: Extra; children: ReactNode }) {
   const x = useExtras();
   const { seerrPublicUrl } = usePrefs();
   const { user } = useAuth();
-  const lockedToLumen =
-    usePublicSettings()?.lockLumenForNonAdmins &&
-    !isAdministrator(user?.permissions);
+  const isAdmin = isAdministrator(user?.permissions);
+  const lockedToLumen = usePublicSettings()?.lockLumenForNonAdmins && !isAdmin;
   if (!x.ready)
     return x.error ? (
       <ServiceNote
@@ -510,6 +515,13 @@ export function ExtraGate({ k, children }: { k: Extra; children: ReactNode }) {
   };
   const [labelKey, labelFallback] = categoryLabels[k];
   const label = t(labelKey, labelFallback);
+  if (!isAdmin)
+    return (
+      <>
+        <ExtraHeader title={label} />
+        <NotAvailableHere />
+      </>
+    );
   return (
     <>
       <ExtraHeader title={label} />
