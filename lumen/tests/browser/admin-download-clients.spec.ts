@@ -121,7 +121,7 @@ test('download clients test and save with the existing credential', async ({
     }
     return route.fulfill({ json: saved });
   });
-  await page.goto(appPath('/me'));
+  await page.goto(appPath('/admin'));
   await openPhoneSections(page);
   await page
     .getByRole('link', { name: 'Open Download Client Settings' })
@@ -130,7 +130,9 @@ test('download clients test and save with the existing credential', async ({
     page.getByRole('heading', { name: text.page, exact: true })
   ).toBeVisible();
   await expect(
-    page.getByRole('link', { name: text.back, exact: true })
+    page
+      .locator('main#view')
+      .getByRole('link', { name: text.back, exact: true })
   ).toBeVisible();
   await expect(
     page.getByRole('heading', { name: text.section, exact: true })

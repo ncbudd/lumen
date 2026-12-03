@@ -5,6 +5,7 @@ import { useAuth } from '../auth';
 import { cardTitleModes, saveCardTitleModes } from '../cardTitleModes';
 import { useLumenLocale } from '../i18n';
 import { sessionGeneration } from '../sessionState';
+import { SettingRow } from './SettingRow';
 import { useToast } from './toast';
 
 export function CardTitleToggle({
@@ -60,26 +61,17 @@ export function CardTitleToggle({
 
   if (row)
     return (
-      <div
-        className={`set toggle-row ${busy ? 'locked' : ''}`}
-        role="switch"
-        aria-checked={always}
-        aria-disabled={busy}
-        tabIndex={busy ? -1 : 0}
-        onClick={() => void toggle()}
-        onKeyDown={(event) => {
-          if (event.key === ' ' || event.key === 'Enter') {
-            event.preventDefault();
-            void toggle();
-          }
+      <SettingRow
+        id="card-title-view"
+        registryId="you-card-title-view"
+        label={titleView}
+        helpKey="lumen.cards.preferenceDescription"
+        switchControl={{
+          checked: always,
+          disabled: busy,
+          onToggle: () => void toggle(),
         }}
-      >
-        <span>
-          <b>{titleView}</b>
-          <small>{t('lumen.cards.preferenceDescription')}</small>
-        </span>
-        <span className="sw" />
-      </div>
+      />
     );
 
   return (

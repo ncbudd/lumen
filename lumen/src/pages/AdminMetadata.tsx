@@ -1,9 +1,11 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../api';
+import { forget } from '../apiCache';
 import { Section } from '../components/cards';
 import { ServiceNote } from '../components/extra';
 import MetadataCredentials from '../components/MetadataCredentials';
+import { SettingRow } from '../components/SettingRow';
 import { friendlyError } from '../errors';
 import { useApi } from '../hooks';
 import { useLumenLocale } from '../i18n';
@@ -22,6 +24,7 @@ type Statuses = Partial<Record<Provider, Status>>;
 type Values = Record<string, string>;
 type Field = { key: string; label: string; max?: number };
 type Configuration = {
+  id: string;
   title: string;
   sectionKey: string;
   endpoint: string;
@@ -50,6 +53,7 @@ const musicFields = [
 ];
 const configurations: Configuration[] = [
   {
+    id: 'metadata-video',
     title: 'TV and Anime',
     sectionKey: 'lumen.metadata.section.video',
     endpoint: path,
@@ -64,6 +68,7 @@ const configurations: Configuration[] = [
     payload: (draft) => draft,
   },
   {
+    id: 'metadata-music',
     title: 'Music Metadata',
     sectionKey: 'lumen.metadata.section.music',
     endpoint: `${path}/music`,
@@ -90,6 +95,7 @@ const configurations: Configuration[] = [
     },
   },
   {
+    id: 'metadata-books',
     title: 'Book Language Restrictions',
     sectionKey: 'lumen.metadata.section.books',
     endpoint: `${path}/books`,
@@ -237,6 +243,19 @@ function MetadataForm({
         {config.fields.map(({ key, label, max }) => {
           const id = `metadata-${key}`;
           const value = draft[key];
+          const fieldHelpProps =
+            key === 'languages'
+              ? { registryId: 'admin-metadata-books' }
+              : {
+                  helpId:
+                    key === 'tv'
+                      ? 'metadata-tv-provider'
+                      : key === 'anime'
+                        ? 'metadata-anime-provider'
+                        : key === 'maxConcurrentRequests'
+                          ? 'metadata-caa-concurrent'
+                          : 'metadata-caa-rps',
+                };
           function change(newValue: string) {
             setDraft((previous) => ({ ...previous, [key]: newValue }));
             setFailure('');
@@ -244,8 +263,13 @@ function MetadataForm({
             if (video) setStatuses({});
           }
           return (
-            <label className="set cfg-row" htmlFor={id} key={key}>
-              <span>{t(`lumen.metadata.field.${key}`, label)}</span>
+            <SettingRow
+              field
+              key={key}
+              htmlFor={id}
+              label={t(`lumen.metadata.field.${key}`, label)}
+              {...fieldHelpProps}
+            >
               {video ? (
                 <select
                   id={id}
@@ -269,7 +293,7 @@ function MetadataForm({
                   onChange={(event) => change(event.target.value)}
                 />
               )}
-            </label>
+            </SettingRow>
           );
         })}
         {providers.map((provider) => (
@@ -341,7 +365,7 @@ function MetadataSection({ config }: { config: Configuration }) {
     config.endpoint
   );
   return (
-    <Section title={t(config.sectionKey, config.title)}>
+    <Section id={config.id} title={t(config.sectionKey, config.title)}>
       <p className="note">{t(config.helpKey, config.help)}</p>
       <ServiceNote
         error={error}
@@ -355,6 +379,182 @@ function MetadataSection({ config }: { config: Configuration }) {
       />
       {data ? (
         <MetadataForm config={config} initial={config.read(data)} />
+      ) : (
+        !error && (
+          <p className="note" role="status">
+            {t('lumen.metadata.loadingSettings', 'Loading settings…')}
+          </p>
+        )
+      )}
+    </Section>
+  );
+}
+
+function HardcoverTokenForm({ initialSaved }: { initialSaved: boolean }) {
+  const { t } = useLumenLocale();
+  const [saved, setSaved] = useState(initialSaved);
+  const [value, setValue] = useState('');
+  const [remove, setRemove] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const pending = useRef(false);
+  const hasChange = remove || value.trim().length > 0;
+  const label = t('lumen.metadata.field.hardcoverToken', 'Hardcover API Token');
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending.current || !hasChange) return;
+    pending.current = true;
+    setBusy(true);
+    setNotice('');
+    setError('');
+    const nextToken = remove ? '' : value.trim();
+    try {
+      const generation = sessionGeneration();
+      const result = await api<{ hardcoverToken?: string }>(`${path}/books`, {
+        method: 'PUT',
+        body: JSON.stringify({ hardcoverToken: nextToken }),
+      });
+      const readback = await api<{ hardcoverToken?: string }>(`${path}/books`);
+      if (generation !== sessionGeneration()) return;
+      if (
+        Boolean(result.hardcoverToken) !== Boolean(nextToken) ||
+        Boolean(readback.hardcoverToken) !== Boolean(nextToken)
+      ) {
+        throw new Error(
+          t(
+            'lumen.metadata.confirmFailed',
+            'Could not confirm the saved metadata settings.'
+          )
+        );
+      }
+      setSaved(Boolean(readback.hardcoverToken));
+      setValue('');
+      setRemove(false);
+      forget(`${path}/books`);
+      forget(path);
+      setNotice(
+        t('lumen.metadata.hardcoverTokenSaved', 'Hardcover API token saved.')
+      );
+    } catch (err) {
+      setError(
+        friendlyError(
+          err,
+          t(
+            'lumen.metadata.hardcoverTokenSaveFailed',
+            'Could not save Hardcover API token.'
+          )
+        )
+      );
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={(event) => void save(event)}>
+      <div className="setlist">
+        <SettingRow
+          field
+          registryId="admin-metadata-hardcover"
+          htmlFor="metadata-hardcoverToken"
+          label={label}
+        >
+          <input
+            id="metadata-hardcoverToken"
+            className="cfg-input"
+            aria-label={label}
+            type="password"
+            autoComplete="new-password"
+            placeholder={
+              saved
+                ? t('lumen.metadata.savedCredential', 'Saved credential')
+                : undefined
+            }
+            value={value}
+            disabled={busy || remove}
+            maxLength={512}
+            onChange={(event) => {
+              setValue(event.target.value);
+              setNotice('');
+              setError('');
+            }}
+          />
+        </SettingRow>
+        {saved && (
+          <SettingRow
+            helpId="metadata-hardcover-remove"
+            label={t(
+              'lumen.metadata.removeSavedHardcoverToken',
+              'Remove saved Hardcover API Token'
+            )}
+          >
+            {(controlId) => (
+              <input
+                id={controlId}
+                type="checkbox"
+                checked={remove}
+                disabled={busy}
+                onChange={(event) => {
+                  setRemove(event.target.checked);
+                  setNotice('');
+                  setError('');
+                }}
+              />
+            )}
+          </SettingRow>
+        )}
+      </div>
+      <div className="toolbar">
+        <button className="btn btn-tonal btn-sm" disabled={busy || !hasChange}>
+          {t('lumen.metadata.saveHardcoverToken', 'Save Hardcover Token')}
+        </button>
+      </div>
+      {notice && (
+        <p className="note" role="status">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p className="note" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+function HardcoverTrendingSection() {
+  const { t } = useLumenLocale();
+  const { data, error, reload } = useApi<{
+    allowedLanguages?: string[];
+    hardcoverToken?: string;
+  }>(`${path}/books`);
+  return (
+    <Section
+      id="hardcover-trending"
+      title={t('lumen.metadata.hardcoverTrending', 'Hardcover Trending')}
+    >
+      <p className="note">
+        {t(
+          'lumen.metadata.help.hardcoverToken',
+          'Optional server-wide Hardcover API token for the Books and Audiobooks Trending rows. Leave blank to fall back to the first administrator account’s Hardcover list token or filtered Open Library results.'
+        )}
+      </p>
+      <ServiceNote
+        error={error}
+        what={t('lumen.metadata.hardcoverTrending', 'Hardcover Trending')}
+        title={t(
+          'lumen.metadata.loadFailedTitle',
+          'Could not load metadata settings.'
+        )}
+        retryLabel={t('lumen.account.retry', 'Retry')}
+        retry={reload}
+      />
+      {data ? (
+        <HardcoverTokenForm initialSaved={Boolean(data.hardcoverToken)} />
       ) : (
         !error && (
           <p className="note" role="status">
@@ -381,6 +581,7 @@ export default function AdminMetadata() {
       {configurations.map((config) => (
         <MetadataSection config={config} key={config.endpoint} />
       ))}
+      <HardcoverTrendingSection />
       <MetadataCredentials />
       <Section
         title={t('lumen.metadata.bookshelfCatalog', 'Bookshelf Catalog')}
