@@ -11,6 +11,8 @@ import {
   themeColors,
 } from '../themeOverrides';
 import { Section } from './cards';
+import { ConfirmSheet } from './ConfirmSheet';
+import { SettingRow } from './SettingRow';
 
 export default function AccountThemeOverrides() {
   const { t } = useLumenLocale();
@@ -23,10 +25,18 @@ export default function AccountThemeOverrides() {
   const [selectedPreset, setSelectedPreset] = useState(
     typeof saved?.preset === 'string' ? saved.preset : ''
   );
+  const [confirmReset, setConfirmReset] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const pending = useRef(false);
+  const resettableKeys = Object.keys(saved ?? {});
+  const overrideLabel = (key: string) => {
+    if (key === 'preset')
+      return t('lumen.account.themePreset', 'Built-in Theme Preset');
+    const match = themeColors.find(([token]) => token === key);
+    return match ? t(match[3], match[2]) : key;
+  };
   const dirty = Object.keys(draft).length > 0;
   const jsonDirty = json !== JSON.stringify(jsonBase, null, 2);
   const invalid = Object.values(draft).some(
@@ -226,32 +236,36 @@ export default function AccountThemeOverrides() {
         </p>
       )}
       <div className="setlist">
-        <label className="set cfg-row">
-          <b>{t('lumen.account.themePreset', 'Built-in Theme Preset')}</b>
-          <select
-            className="cfg-input"
-            value={selectedPreset}
-            disabled={busy}
-            onChange={(event) => setSelectedPreset(event.target.value)}
-          >
-            <option value="">
-              {t('lumen.account.themePresetPlaceholder', 'Choose a preset')}
-            </option>
-            {advancedThemePresets.map((preset) => (
-              <option key={preset.id} value={preset.id}>
-                {preset.name}
+        <SettingRow
+          id="theme-preset"
+          field
+          helpId="theme-preset"
+          label={t('lumen.account.themePreset', 'Built-in Theme Preset')}
+          helpKey="lumen.account.themePresetHelp"
+          help="Applying a preset saves it to your account and keeps existing override values, which continue to take precedence."
+        >
+          {(inputId) => (
+            <select
+              id={inputId}
+              className="cfg-input"
+              value={selectedPreset}
+              disabled={busy}
+              onChange={(event) => setSelectedPreset(event.target.value)}
+            >
+              <option value="">
+                {t('lumen.account.themePresetPlaceholder', 'Choose a preset')}
               </option>
-            ))}
-          </select>
-        </label>
-        <p className="note">
-          {t(
-            'lumen.account.themePresetHelp',
-            'Applying a preset saves it to your account and keeps existing override values, which continue to take precedence.'
+              {advancedThemePresets.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.name}
+                </option>
+              ))}
+            </select>
           )}
-        </p>
+        </SettingRow>
         <div className="toolbar">
           <button
+            id="reset-theme-overrides"
             className="btn btn-quiet btn-sm"
             type="button"
             disabled={busy || !selectedPreset || invalid}
@@ -260,23 +274,18 @@ export default function AccountThemeOverrides() {
             {t('lumen.account.applyThemePreset', 'Apply Theme Preset')}
           </button>
           <button
+            id="reset-theme-overrides"
             className="btn btn-quiet btn-sm"
             type="button"
-            disabled={busy || Object.keys(saved ?? {}).length === 0}
-            onClick={() =>
-              void save(
-                Object.fromEntries(
-                  Object.keys(saved ?? {}).map((key) => [key, null])
-                ),
-                true
-              )
-            }
+            disabled={busy || resettableKeys.length === 0}
+            onClick={() => setConfirmReset(true)}
           >
             {t('lumen.account.resetThemeOverrides', 'Reset Theme Overrides')}
           </button>
         </div>
       </div>
       <form
+        id="theme-colors"
         onSubmit={(event) => {
           event.preventDefault();
           if (editingJson) saveJson();
@@ -292,32 +301,51 @@ export default function AccountThemeOverrides() {
         }}
       >
         {editingJson ? (
-          <label className="set cfg-row">
-            <b>{t('lumen.account.themeOverrideJson', 'Theme Override JSON')}</b>
-            <textarea
-              className="cfg-json"
-              rows={10}
-              spellCheck={false}
-              value={json}
-              disabled={busy}
-              onChange={(event) => setJson(event.target.value)}
-            />
-          </label>
+          <div className="setlist">
+            <SettingRow
+              id="theme-json"
+              field
+              helpId="theme-json"
+              label={t(
+                'lumen.account.themeOverrideJson',
+                'Theme Override JSON'
+              )}
+            >
+              {(inputId) => (
+                <textarea
+                  id={inputId}
+                  className="cfg-json"
+                  rows={10}
+                  spellCheck={false}
+                  value={json}
+                  disabled={busy}
+                  onChange={(event) => setJson(event.target.value)}
+                />
+              )}
+            </SettingRow>
+          </div>
         ) : (
           <div className="setlist">
             {themeColors.map(([key, , label, messageKey]) => (
-              <label className="set cfg-row" key={key}>
-                <b>{t(messageKey, label)}</b>
-                <input
-                  className="cfg-input"
-                  value={draft[key] ?? saved?.[key] ?? ''}
-                  maxLength={7}
-                  disabled={busy}
-                  onChange={(event) =>
-                    setDraft({ ...draft, [key]: event.target.value })
-                  }
-                />
-              </label>
+              <SettingRow
+                key={key}
+                field
+                helpId="theme-color"
+                label={t(messageKey, label)}
+              >
+                {(inputId) => (
+                  <input
+                    id={inputId}
+                    className="cfg-input"
+                    value={draft[key] ?? saved?.[key] ?? ''}
+                    maxLength={7}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setDraft({ ...draft, [key]: event.target.value })
+                    }
+                  />
+                )}
+              </SettingRow>
             ))}
           </div>
         )}
@@ -352,6 +380,37 @@ export default function AccountThemeOverrides() {
           </button>
         </div>
       </form>
+      {confirmReset && (
+        <ConfirmSheet
+          title={t(
+            'lumen.account.resetThemeOverridesQuestion',
+            'Reset theme overrides?'
+          )}
+          body={t(
+            'lumen.account.resetThemeOverridesConfirmHelp',
+            'The following settings will be reset:'
+          )}
+          confirm={t('lumen.me.reset', 'Reset')}
+          cancel={t('lumen.common.cancel', 'Cancel')}
+          busy={busy}
+          onClose={() => {
+            if (!pending.current) setConfirmReset(false);
+          }}
+          onConfirm={() => {
+            const changes = Object.fromEntries(
+              resettableKeys.map((key) => [key, null])
+            );
+            setConfirmReset(false);
+            void save(changes, true);
+          }}
+        >
+          <ul className="reset-list">
+            {resettableKeys.map((key) => (
+              <li key={key}>{overrideLabel(key)}</li>
+            ))}
+          </ul>
+        </ConfirmSheet>
+      )}
     </Section>
   );
 }

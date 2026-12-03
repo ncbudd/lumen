@@ -3,12 +3,15 @@ import { Link } from 'react-router-dom';
 import { api, type MusicServiceSummary } from '../api';
 import { useAuth } from '../auth';
 import { ConfirmSheet } from '../components/ConfirmSheet';
+import { canRequestMusic } from '../components/detail';
 import { ServiceNote } from '../components/extra';
+import { NotOnYourAccount } from '../components/MemberNotice';
 import { friendlyError } from '../errors';
 import { hasAurralMusicService, type TrackRequestStatus } from '../extras';
 import { useApi } from '../hooks';
 import { useLumenLocale } from '../i18n';
 import { songKey, unmarkSongs } from '../musicState';
+import { useExperience } from '../settings';
 
 const pageSize = 100;
 type Action = 'approve' | 'decline' | 'cancel';
@@ -29,6 +32,8 @@ interface TrackRequest {
 export default function TrackRequests() {
   const { t } = useLumenLocale();
   const { user } = useAuth();
+  const { preview } = useExperience();
+  const effectiveUserId = preview?.kind === 'user' ? preview.userId : user?.id;
   const permissions = user?.permissions ?? 0;
   const manage = (permissions & (2 | 16)) !== 0;
   const canViewAll = manage || (permissions & 16384) !== 0;
@@ -42,21 +47,33 @@ export default function TrackRequests() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   const working = useRef(false);
-  const service = useApi<TrackRequestStatus>('/soulseek/status');
+  // song requests are part of music access
+  const musicAccess = canRequestMusic(permissions);
+  const service = useApi<TrackRequestStatus>(
+    musicAccess ? '/soulseek/status' : null
+  );
   const musicServices = useApi<MusicServiceSummary[]>(
-    user ? '/service/music' : null
+    user && musicAccess ? '/service/music' : null
   );
   const scope = canViewAll && showAll ? 'all' : 'mine';
+  const requestScope =
+    scope === 'all' || preview?.kind === 'user' ? 'all' : 'mine';
   const list = useApi<{
     results: TrackRequest[];
     pageInfo?: { total: number; skip: number; take: number };
   }>(
     service.data?.configured
-      ? `/soulseek/track-requests?scope=${scope}&filter=${active ? 'active' : 'all'}&take=${pageSize}&skip=${skip}`
+      ? `/soulseek/track-requests?scope=${requestScope}&filter=${active ? 'active' : 'all'}&take=${pageSize}&skip=${skip}`
       : null,
     // this list is never cached: keep it on screen while it refreshes
     { currentPathOnly: true, keepDuringRefresh: true }
   );
+  const visibleResults =
+    preview && !canViewAll
+      ? (list.data?.results ?? []).filter(
+          (track) => track.requestedBy?.id === effectiveUserId
+        )
+      : (list.data?.results ?? []);
   const reload = list.reload;
   const refreshList = list.revalidate;
   const page = list.data?.pageInfo;
@@ -77,7 +94,7 @@ export default function TrackRequests() {
         : t('lumen.trackRequests.cancelRequest', 'Cancel Request');
 
   function allowed(track: TrackRequest, action: Action) {
-    const owner = track.requestedBy?.id === user?.id;
+    const owner = track.requestedBy?.id === effectiveUserId;
     if (action !== 'cancel') return manage && track.status === 'pending';
     return (
       (track.status === 'pending' && owner) ||
@@ -119,6 +136,15 @@ export default function TrackRequests() {
     }
   }
 
+  if (!musicAccess)
+    return (
+      <>
+        <header className="ph">
+          <h1>{t('lumen.trackRequests.title', 'Track Requests')}</h1>
+        </header>
+        <NotOnYourAccount />
+      </>
+    );
   return (
     <>
       <header className="ph">
@@ -255,7 +281,7 @@ export default function TrackRequests() {
               {t('lumen.trackRequests.loading', 'Loading track requests…')}
             </p>
           )}
-          {list.data?.results.length === 0 && (
+          {list.data && visibleResults.length === 0 && (
             <p className="note">
               {t(
                 'lumen.trackRequests.empty',
@@ -263,9 +289,9 @@ export default function TrackRequests() {
               )}
             </p>
           )}
-          {!!list.data?.results.length && (
+          {!!visibleResults.length && (
             <ul className="setlist">
-              {list.data.results.map((track) => (
+              {visibleResults.map((track) => (
                 <li className="set" key={track.id}>
                   <div>
                     <b>{track.title}</b>

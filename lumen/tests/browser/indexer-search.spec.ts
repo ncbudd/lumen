@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openMainNavigation } from './mainNavigation';
 import { openPhoneSections } from './phoneSections';
 
 const mount = process.env.LUMEN_TEST_MOUNT === '/lumen' ? '/lumen' : '';
@@ -17,6 +18,11 @@ const indexerMenuByLocale = {
   en: 'Indexer Search',
   fr: 'Recherche d’indexeurs',
   ar: 'البحث عن المفهرسات',
+} as const;
+const moreNavigationByLocale = {
+  en: 'More navigation',
+  fr: 'Plus de navigation',
+  ar: 'المزيد من عناصر التنقل',
 } as const;
 const openIndexerByLocale = {
   en: 'Open Indexer Search',
@@ -51,25 +57,23 @@ test('Indexer Search is reachable from the permission-aware mobile You menu', as
     });
   });
 
+  // tool shortcuts left the You page (settings overhaul step 4): the
+  // permission-aware main navigation (sidebar, or the More tab on phones and
+  // tablets) keeps Indexer Search one tap away
   await page.goto(appPath('/me'));
-  const desktop = (page.viewportSize()?.width ?? 0) >= 1040;
-  if (!desktop) {
-    await page
-      .getByRole('navigation', { name: 'Tabs', exact: true })
-      .locator(`a[href="${appPath('/me')}"]`)
-      .click();
-  }
-  // after the tab: opening the folded groups scrolls, which tucks the tab bar away
   await openPhoneSections(page);
-  const link = desktop
-    ? page.getByRole('link', {
-        name: indexerMenuByLocale[savedLocale],
-        exact: true,
-      })
-    : page.getByRole('link', {
-        name: openIndexerByLocale[savedLocale],
-        exact: true,
-      });
+  await expect(
+    page.getByRole('link', {
+      name: openIndexerByLocale[savedLocale],
+      exact: true,
+    })
+  ).toHaveCount(0);
+  const link = (
+    await openMainNavigation(page, moreNavigationByLocale[savedLocale])
+  ).getByRole('link', {
+    name: indexerMenuByLocale[savedLocale],
+    exact: true,
+  });
   await expect(link).toBeVisible();
   await link.click();
   await expect(page).toHaveURL(/\/indexer-search$/);
@@ -552,9 +556,9 @@ test('indexer search rejects a direct route without Manage Requests', async ({
     });
   });
   await page.goto(appPath('/indexer-search'));
-  await expect(
-    page.getByText('You need Manage Requests permission to search indexers.')
-  ).toBeVisible();
+  // members get the plain "for admins" page, not permission names
+  await expect(page.getByTestId('admin-only')).toBeVisible();
+  await expect(page.getByText(/Manage Requests permission/)).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Indexer Search' })).toHaveCount(
     0
   );
@@ -721,14 +725,11 @@ test('Indexer Search follows the saved locale and localizes results and handoff'
     client: document.documentElement.clientWidth,
   }));
   expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.client);
-  if (process.env.LUMEN_CAPTURE_MODE !== 'baseline')
+  // only when a capture folder is given: unset, the path became "undefined/…" in the repo
+  const captureDir = process.env.LUMEN_CAPTURE_DIR;
+  if (captureDir)
     await page.screenshot({
-      path: `${process.env.LUMEN_CAPTURE_DIR}/indexer-${locale}-${page.viewportSize()?.width}.png`,
-      fullPage: true,
-    });
-  if (process.env.LUMEN_CAPTURE_MODE === 'baseline')
-    await page.screenshot({
-      path: `${process.env.LUMEN_CAPTURE_DIR}/indexer-${locale}-${page.viewportSize()?.width}.png`,
+      path: `${captureDir}/indexer-${locale}-${page.viewportSize()?.width}.png`,
       fullPage: true,
     });
 });
