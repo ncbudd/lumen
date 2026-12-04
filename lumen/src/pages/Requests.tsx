@@ -26,6 +26,7 @@ import { Cover, shortDate, StatLabel } from '../components/cards';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import {
   canManageRequests,
+  canRequestMusic,
   canViewAllRequests,
   Pill,
 } from '../components/detail';
@@ -511,13 +512,37 @@ export function requestRowStatus(
           word: tr('lumen.requests.row.approved', 'Approved'),
           ico: 'clock',
         };
-      case 'searching':
+      case 'searching': {
+        const createdMs = r.createdAt ? Date.parse(r.createdAt) : NaN;
+        const ageMs = Number.isFinite(createdMs) ? Date.now() - createdMs : 0;
+        const isMemberDefaultSearching =
+          !current.message ||
+          current.message === 'Looking for a copy to download.' ||
+          current.message.startsWith('No copy has been found yet.');
+        const searchingDetail = isMemberDefaultSearching
+          ? ageMs >= 7 * 24 * 60 * 60 * 1000
+            ? tr(
+                'lumen.requests.row.searchingLongDelayedDetail',
+                'No copy has been found yet. It keeps looking automatically — new releases can take days or weeks. If it has been waiting this long, you can ask an admin.'
+              )
+            : ageMs >= 6 * 60 * 60 * 1000
+              ? tr(
+                  'lumen.requests.row.searchingDelayedDetail',
+                  'No copy has been found yet. It keeps looking automatically — new releases can take days or weeks.'
+                )
+              : tr(
+                  'lumen.requests.row.searchingDetail',
+                  'Looking for a copy to download.'
+                )
+          : current.message;
         return {
           ...base,
+          detail: searchingDetail,
           k: 'wait',
           word: tr('lumen.requests.row.searching', 'Searching'),
           ico: 'clock',
         };
+      }
       case 'downloading': {
         const displayedPct = dls.some(
           (item, index) => item !== scheduled[index]
@@ -531,6 +556,15 @@ export function requestRowStatus(
             : undefined;
         return {
           ...base,
+          // "Queued" with "A usable release is downloading." under it disagreed
+          ...(displayedPct === 0
+            ? {
+                detail: tr(
+                  'lumen.requests.row.queuedDetail',
+                  'It’s in line to download and will start soon.'
+                ),
+              }
+            : {}),
           k: 'dl',
           word:
             displayedPct === 0
@@ -1620,7 +1654,8 @@ export default function Requests() {
   const phone = usePhone();
   const { t, locale } = useLumenLocale();
   const serverName = useMediaServerName();
-  const { user } = useAuth();
+  const { user, previewing, previewSubjectId } = useAuth();
+  const effectiveUserId = previewing ? previewSubjectId : user?.id;
   const toast = useToast();
   const [params, setP] = useSearchParams();
   const p = normalizeClassicRequestFilters(params);
@@ -1651,12 +1686,19 @@ export default function Requests() {
   };
 
   const viewAll = canViewAllRequests(user?.permissions);
-  const defaultTab = viewAll ? 'everyone' : 'active';
+  // Requests opens on the viewer's own active requests; only request managers
+  // start on everyone's (seeing others' requests is not a reason to open there)
+  const defaultTab = canManageRequests(user?.permissions)
+    ? 'everyone'
+    : 'active';
   const requestedTab = p.get('tab');
+  // a bookmark to one person's requests opens Everyone for viewers allowed to
+  // see other people's requests (Request View or Manage Requests)
   const tab =
     requestedTab === 'everyone' && !viewAll
       ? defaultTab
-      : requestedTab || defaultTab;
+      : requestedTab ||
+        (viewAll && p.get('requestedBy') ? 'everyone' : defaultTab);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [ownError, setOwnError] = useState(false);
   const [tick, setTick] = useState(0);
@@ -1669,7 +1711,11 @@ export default function Requests() {
   });
   const extras = useExtras();
   const publicSettings = usePublicSettings();
-  const trackRequestsEnabled = Boolean(publicSettings?.trackRequestsEnabled);
+  // song requests come with music access: without it there are none to show
+  const trackRequestsEnabled =
+    Boolean(publicSettings?.trackRequestsEnabled) &&
+    (canRequestMusic(user?.permissions) ||
+      canManageRequests(user?.permissions));
   const musicServices = useApi<MusicServiceSummary[]>(
     user && (trackRequestsEnabled || extras.list.some((e) => e.key === 'music'))
       ? '/service/music'
@@ -1704,7 +1750,9 @@ export default function Requests() {
     !everyone && (tab === 'software' || (!requestedTab && show === 'software'));
   const browseRequests = everyone || ownSoftware;
   const softwareView = ownSoftware || (everyone && show === 'software');
-  const softwareRequester = ownSoftware ? String(user?.id ?? '') : requester;
+  const softwareRequester = ownSoftware
+    ? String(effectiveUserId ?? '')
+    : requester;
 
   const permissions = user?.permissions ?? 0;
   const canViewAdult =
@@ -1990,31 +2038,33 @@ export default function Requests() {
   ]);
 
   useEffect(() => {
-    if (!user || browseRequests) return;
+    if (!user || !effectiveUserId || browseRequests) return;
     let live = true;
     setOwnError(false);
     loads.current++;
+    const matchesViewer = (item: { requestedBy?: { id?: number } | null }) =>
+      !previewing || item.requestedBy?.id === effectiveUserId;
     // a quick return shows the list from a moment ago while it is checked again
-    const listKey = `own:${user.id}:${extras.games.length}:${trackRequestsEnabled}`;
+    const listKey = `own:${previewing}:${effectiveUserId}:${extras.games.length}:${trackRequestsEnabled}`;
     const recent = tick === 0 ? recentList(listKey) : undefined;
     if (recent) setRows(recent.rows);
     let shown = !!recent;
     const showEarly = !(extras.games.length || trackRequestsEnabled);
     const media = Promise.all([
-      ownRequests(user.id, (first) => {
+      ownRequests(effectiveUserId, (first) => {
         // the newest page first; the rest of the history (for the counts) follows
         if (!live || shown || !showEarly) return;
         shown = true;
         setRows(
-          placeholderRows(first).sort((x, y) =>
+          placeholderRows(first.filter(matchesViewer)).sort((x, y) =>
             y.r.createdAt.localeCompare(x.r.createdAt)
           )
         );
       }),
-      startedDownloads(`&requestedBy=${user.id}`).catch(() => []),
+      startedDownloads(`&requestedBy=${effectiveUserId}`).catch(() => []),
     ]).then(([recent, started]) =>
       describeAll(
-        merge(recent, started),
+        merge(recent.filter(matchesViewer), started.filter(matchesViewer)),
         // with games or track requests on, the list waits so items don't pop in later
         extras.games.length || trackRequestsEnabled
           ? undefined
@@ -2030,16 +2080,19 @@ export default function Requests() {
     // game requests only when a games category is on (the endpoint refuses otherwise)
     const games = extras.games.length
       ? api<{ results: SoftwareRequest[] }>(
-          `/request/software/status?take=40&requestedBy=${user.id}`
+          `/request/software/status?take=40&requestedBy=${effectiveUserId}`
         )
-          .then((d) => d.results.map(gameRow))
+          .then((d) =>
+            d.results.filter((game) => matchesViewer(game.request)).map(gameRow)
+          )
           .catch(() => [])
       : Promise.resolve([]);
+    const trackScope = previewing ? 'all' : 'mine';
     const tracks = trackRequestsEnabled
       ? api<{ results: TrackRequestItem[] }>(
-          '/soulseek/track-requests?scope=mine&filter=all&take=100'
+          `/soulseek/track-requests?scope=${trackScope}&filter=all&take=100`
         )
-          .then((d) => d.results.map(trackRequestRow))
+          .then((d) => d.results.filter(matchesViewer).map(trackRequestRow))
           .catch(() => [] as Row[])
       : Promise.resolve([] as Row[]);
     Promise.all([media, games, tracks])
@@ -2060,7 +2113,15 @@ export default function Requests() {
     return () => {
       live = false;
     };
-  }, [user, browseRequests, tick, extras.games.length, trackRequestsEnabled]);
+  }, [
+    user,
+    effectiveUserId,
+    previewing,
+    browseRequests,
+    tick,
+    extras.games.length,
+    trackRequestsEnabled,
+  ]);
 
   const all = rows || [];
   const act = all.filter((x) => requestRowStatus(x, serverName).active);
@@ -2092,7 +2153,12 @@ export default function Requests() {
     )
   );
 
-  const shown = browseRequests ? others : rows;
+  const shown =
+    previewing && !everyone && !effectiveUserId
+      ? []
+      : browseRequests
+        ? others
+        : rows;
 
   // keep download percentages moving while anything shown is downloading
   const busy = list.some((x) => requestRowStatus(x, serverName).pct != null);
@@ -2121,7 +2187,8 @@ export default function Requests() {
   // history is fetched again only when one finishes or a new one starts
   useEffect(() => {
     // a full load still on its way would land over the poll's newer numbers: skip this one
-    if (!poll || !user || loads.current) return;
+    if (!poll || !user || loads.current || (!everyone && !effectiveUserId))
+      return;
     if (softwareView || (everyone && sortMode === 'updated')) {
       setTick((n) => n + 1);
       return;
@@ -2141,10 +2208,12 @@ export default function Requests() {
           requestRowStatus(x, serverName).pct != null
       );
     Promise.all([
-      processingRequests(everyone ? mediaQuery : `&requestedBy=${user.id}`),
+      processingRequests(
+        everyone ? mediaQuery : `&requestedBy=${effectiveUserId}`
+      ),
       gameBusy
         ? api<{ results: SoftwareRequest[] }>(
-            `/request/software/status?take=40&requestedBy=${user.id}`
+            `/request/software/status?take=40&requestedBy=${effectiveUserId}`
           ).then((d) => d.results.map(gameRow))
         : Promise.resolve([] as Row[]),
     ])
@@ -3003,7 +3072,10 @@ export default function Requests() {
             allowRawHashes,
             t
           );
-          const detail = requestFailureMessage(x.r) ?? st.detail;
+          // the failure reasons name TVDB and destinations: members get the
+          // server's plain wording instead
+          const detail =
+            (manage ? requestFailureMessage(x.r) : undefined) ?? st.detail;
           const artwork = artUrl(x.art);
           return (
             <div
@@ -3064,15 +3136,26 @@ export default function Requests() {
                   <RequestStatusPills request={x.r} status={st} />
                   {x.r.watchAheadParentRequestId ? (
                     <span className="d">
-                      {t('lumen.requests.row.autoQueued', 'Auto-Queued')}
+                      {manage
+                        ? t('lumen.requests.row.autoQueued', 'Auto-Queued')
+                        : t(
+                            'lumen.requests.row.nextEpisode',
+                            'Next episode, as you watch'
+                          )}
                     </span>
                   ) : (x.r.watchAheadEpisodeCount ?? 0) > 0 ? (
                     <span className="d">
-                      {t(
-                        'lumen.requests.row.episodeQueueAhead',
-                        'Episode Queue · {count} ahead',
-                        { count: x.r.watchAheadEpisodeCount ?? 0 }
-                      )}
+                      {manage
+                        ? t(
+                            'lumen.requests.row.episodeQueueAhead',
+                            'Episode Queue · {count} ahead',
+                            { count: x.r.watchAheadEpisodeCount ?? 0 }
+                          )
+                        : t(
+                            'lumen.requests.row.episodesAhead',
+                            'Keeps {count} episodes ahead as you watch',
+                            { count: x.r.watchAheadEpisodeCount ?? 0 }
+                          )}
                     </span>
                   ) : null}
                   {detail && <span className="d">{detail}</span>}

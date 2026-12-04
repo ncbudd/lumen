@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openPhoneSections } from './phoneSections';
+import { openMainNavigation } from './mainNavigation';
 import { testAppPath as mountedTestAppPath } from './testAppPath';
 
 const mount = process.env.LUMEN_TEST_MOUNT === '/lumen' ? '/lumen' : '';
@@ -241,9 +241,14 @@ test('recording managers can review all users and approve an airing', async ({
   page,
 }, info) => {
   const { writes, reads } = await fixture(page, 2);
-  await page.goto(mountedTestAppPath('/me'));
-  await openPhoneSections(page);
-  await page.getByRole('link', { name: 'Open Recordings' }).click();
+  // Recordings left the You page (settings overhaul step 4); it opens
+  // from the main navigation (sidebar, or the More menu on phones)
+  await page.goto(mountedTestAppPath('/'));
+  await (
+    await openMainNavigation(page)
+  )
+    .getByRole('link', { name: 'Recordings', exact: true })
+    .click();
   await expect(page.getByText('Fixture Airing')).toBeVisible();
   await page.getByRole('combobox', { name: 'Scope' }).selectOption('all');
   await expect(page.getByText('Requested by Viewer')).toBeVisible();
@@ -312,9 +317,7 @@ test('unconfigured recordings show a setup state without fetching the list', asy
   const { reads } = await fixture(page, 32, false);
   await page.goto(mountedTestAppPath('/recordings'));
   await expect(
-    page.getByText(
-      'Live TV recording is not set up. An administrator can connect IPTV Tunerr in Settings → Services.'
-    )
+    page.getByText('This isn’t available on this server. Ask your admin.')
   ).toBeVisible();
   expect(reads).toEqual([]);
 });

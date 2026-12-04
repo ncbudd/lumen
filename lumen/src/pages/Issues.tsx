@@ -18,6 +18,7 @@ import { isAdministrator, useAuth } from '../auth';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { Pill } from '../components/detail';
 import { ServiceNote } from '../components/extra';
+import { NotOnYourAccount } from '../components/MemberNotice';
 import { useToast } from '../components/toast';
 import { useApi } from '../hooks';
 import { useLumenLocale } from '../i18n';
@@ -511,7 +512,9 @@ const issueMetadata = [
 
 function IssueList() {
   const { locale, t } = useLumenLocale();
-  const { user, refresh } = useAuth();
+  const { user, refresh, previewing, previewSubjectId } = useAuth();
+  const scopeToMember = previewing && !canViewIssueReporter(user?.permissions);
+  const hasIssueScope = !scopeToMember || Boolean(previewSubjectId);
   const toast = useToast();
   const [bookmark, setBookmark] = useSearchParams();
   const [expandedIssue, setExpandedIssue] = useState<number>();
@@ -596,11 +599,20 @@ function IssueList() {
     if (key !== 'page') next.delete('page');
     setBookmark(next);
   }
+  if (scopeToMember && previewSubjectId)
+    params.set('createdBy', String(previewSubjectId));
   const { data, error, reload } = useApi<IssuePage>(
-    '/issue?' + params.toString(),
+    hasIssueScope ? '/issue?' + params.toString() : null,
     { currentPathOnly: true }
   );
   const pages = data?.pageInfo.pages;
+  const visibleIssues = scopeToMember
+    ? (data?.results ?? []).filter(
+        (issue) =>
+          previewSubjectId !== undefined &&
+          issue.createdBy?.id === previewSubjectId
+      )
+    : (data?.results ?? []);
   useEffect(() => {
     if (pages === undefined || page <= Math.max(1, pages)) return;
     setBookmark(
@@ -803,19 +815,19 @@ function IssueList() {
         title={t('lumen.issues.loadFailed', 'Couldn’t load issues')}
         retry={reload}
       />
-      {!data && !error && (
+      {!data && !error && hasIssueScope && (
         <p className="note" role="status">
           {t('lumen.issues.loading', 'Loading issues…')}
         </p>
       )}
-      {data?.results.length === 0 && (
+      {(data || !hasIssueScope) && visibleIssues.length === 0 && (
         <p className="note">
           {t('lumen.issues.noMatches', 'No issues match this view.')}
         </p>
       )}
-      {!!data?.results.length && (
+      {!!visibleIssues.length && (
         <ul className="setlist">
-          {data.results.map((issue) => (
+          {visibleIssues.map((issue) => (
             <li
               className={`set issue-card${expandedIssue === issue.id ? 'set-expanded' : ''}`}
               key={issue.id}
@@ -964,7 +976,7 @@ function Discussion({
   embedded?: boolean;
 }) {
   const { locale, t } = useLumenLocale();
-  const { user } = useAuth();
+  const { user, previewing, previewSubjectId } = useAuth();
   const admin = isAdministrator(user?.permissions);
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -973,7 +985,20 @@ function Discussion({
   const listSearch = listParams.toString();
   const issueList = { pathname: '/issues', search: listSearch };
   const path = '/issue/' + id;
-  const { data, error, reload, refresh } = useApi<Issue>(path);
+  const canSeeAll = canViewIssueReporter(user?.permissions);
+  const state = useApi<Issue>(
+    !previewing || canSeeAll || previewSubjectId ? path : null
+  );
+  const { reload, refresh } = state;
+  const previewHidden =
+    previewing &&
+    !canSeeAll &&
+    (!previewSubjectId ||
+      (state.data && state.data.createdBy?.id !== previewSubjectId));
+  const data = previewHidden ? undefined : state.data;
+  const error = previewHidden
+    ? t('lumen.issues.detailLoadFailed', 'Couldn’t load this issue')
+    : state.error;
   const [message, setMessage] = useState('');
   const [edit, setEdit] = useState<{ id: number; message: string }>();
   const [confirmation, setConfirmation] = useState<
@@ -985,9 +1010,12 @@ function Discussion({
   const canCreate = canCreateIssues(user?.permissions);
   const manager = canManageIssues(user?.permissions);
   const editable =
-    !!data && (manager || (canCreate && data.createdBy.id === user?.id));
+    !previewing &&
+    !!data &&
+    (manager || (canCreate && data.createdBy.id === user?.id));
   const canDeleteIssue =
     !embedded &&
+    !previewing &&
     !!data &&
     (manager ||
       (editable && Array.isArray(data.comments) && data.comments.length <= 1));
@@ -1469,12 +1497,7 @@ export default function Issues() {
         </h1>
       </header>
       {!canReadIssues(user?.permissions) ? (
-        <p className="note">
-          {t(
-            'lumen.issues.noPermission',
-            'You do not have permission to view issues.'
-          )}
-        </p>
+        <NotOnYourAccount />
       ) : rawId != null ? (
         validId ? (
           <Discussion key={id} id={id} />

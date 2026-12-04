@@ -2,6 +2,8 @@
 // container or the Vite dev proxy), so SeerrNG's session cookie does the auth.
 import { markAllStale } from './apiCache';
 import { takeEarlyAnswer } from './boot';
+import { localizeServerMessage } from './serverRefusals';
+import { isExperiencePreviewActive } from './sessionState';
 
 export function csrfHeaders(): Record<string, string> {
   const token = document.cookie
@@ -33,6 +35,12 @@ export class ApiError extends Error {
   }
 }
 
+export function assertLumenMutationAllowed() {
+  if (isExperiencePreviewActive()) {
+    throw new ApiError(403, 'Exit the member preview before making changes.');
+  }
+}
+
 // encodeURIComponent leaves ! ' ( ) * alone, and SeerrNG's request validator rejects them
 // in a query string ("p*rnstar" failed), so the query part gets them percent-encoded too.
 export const strictQuery = (path: string) => {
@@ -42,6 +50,9 @@ export const strictQuery = (path: string) => {
     path.slice(0, at + 1) +
     path
       .slice(at + 1)
+      // URLSearchParams writes a space as '+', which the validator refuses ("must be
+      // url encoded"); a real plus is always %2B, so every '+' here is a space
+      .replace(/\+/g, '%20')
       .replace(
         /[!'()*]/g,
         (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
@@ -53,10 +64,16 @@ export async function api<T>(
   path: string,
   {
     invalidateCache = true,
+    onResponse,
     ...init
-  }: RequestInit & { invalidateCache?: boolean } = {},
+  }: RequestInit & {
+    invalidateCache?: boolean;
+    onResponse?: (response: Response) => void;
+  } = {},
   response: 'json' | 'empty' = 'json'
 ): Promise<T> {
+  const method = init.method?.toUpperCase() ?? 'GET';
+  if (method !== 'GET' && method !== 'HEAD') assertLumenMutationAllowed();
   // the page's first questions may already be on their way (lumen-boot.js)
   const early =
     !init.method || init.method === 'GET' ? takeEarlyAnswer(path) : undefined;
@@ -86,7 +103,8 @@ export async function api<T>(
     try {
       const b = await res.json();
       body = b;
-      msg = b.message || b.error || msg;
+      // refusals members can meet are shown in their language
+      msg = localizeServerMessage(b.message || b.error || msg);
       testResults = b.tests;
       allowOverride = b.allowOverride === true;
       if (typeof b.code === 'string') code = b.code;
@@ -122,6 +140,7 @@ export async function api<T>(
       body
     );
   }
+  onResponse?.(res);
   // a request or other change: saved answers may now be out of date
   if (invalidateCache && init.method && init.method !== 'GET') markAllStale();
   return response === 'empty' || res.status === 204
@@ -139,8 +158,17 @@ export const MediaStatus = {
   BLOCKLISTED: 6,
 } as const;
 
+export interface FailedBookRequest {
+  id: number;
+  bookFormat?: string;
+  preferredEditionId?: string;
+  failureReason?: string;
+}
+
 export interface MediaInfo {
   hasActiveRequest?: boolean;
+  // the viewer's own failed book requests: offered as Retry, never re-requested
+  viewerFailedRequests?: FailedBookRequest[];
   viewerRequestCoverage?: {
     standard?: boolean;
     fourK?: boolean;
@@ -244,6 +272,7 @@ export interface BookResult {
   id: string;
   mediaType: 'book';
   provider?: 'openlibrary' | 'bookshelf';
+  metadataSource?: { name: string; url: string };
   title: string;
   author?: string;
   publisher?: string;
@@ -573,7 +602,7 @@ const post = <T = { id: number }>(body: object) =>
   });
 // movies are one click
 export const requestMovie = (id: number, o: RequestOptions = {}) =>
-  post<{ id: number; quotaException?: boolean }>({
+  post<{ id: number; status?: number; quotaException?: boolean }>({
     mediaType: 'movie',
     mediaId: id,
     ...o,
@@ -589,6 +618,7 @@ export const requestSeries = async (
 ) => {
   const result = await post<{
     id: number;
+    status?: number;
     quotaException?: boolean;
     seasons?: { seasonNumber: number }[];
   }>({
@@ -660,12 +690,71 @@ export async function englishAudioEdition(
         englishLang(e.language) &&
         e.narrators?.length &&
         e.id &&
+        !isLocalEdition(e.id) &&
         e.requestable !== false
     );
     return (
       en.find((e) => e.selected) ||
       en.find((e) => e.durationSeconds) ||
       en[0]
+    )?.id;
+  } catch {
+    return undefined;
+  }
+}
+// the viewer's own failed request for this format, if any: the page offers Retry for it, so a
+// second tap never creates a duplicate that fails the same way
+export const failedBookRequest = (
+  media: MediaInfo | undefined,
+  format: 'ebook' | 'audiobook'
+): FailedBookRequest | undefined =>
+  media?.viewerFailedRequests?.find(
+    (request) =>
+      (request.bookFormat ?? 'ebook') === format ||
+      request.bookFormat === 'both'
+  );
+export const retryRequest = (id: number) =>
+  api(`/request/${id}/retry`, { method: 'POST', body: '{}' });
+// SeerrNG answers a re-request of a failed one with the request to retry instead
+export const retryRequestIdFrom = (error: unknown): number | undefined => {
+  const e = error as {
+    code?: string;
+    body?: { requestId?: unknown };
+  } | null;
+  const id = e?.body?.requestId;
+  return e?.code === 'FAILED_REQUEST_RETRY' &&
+    typeof id === 'number' &&
+    Number.isSafeInteger(id) &&
+    id > 0
+    ? id
+    : undefined;
+};
+// a companion-local edition (local:NNN) has no provider id; it is never picked for anyone,
+// only when the person chooses it themselves
+export const isLocalEdition = (id?: string | null) => /^local:/i.test(id ?? '');
+// the English recording read by one narrator (a series collected with the same voice); undefined
+// when this book has no recording by them that SeerrNG can pin
+export async function narratorAudioEdition(
+  workId: string | null,
+  narrator: string
+): Promise<string | undefined> {
+  const wanted = narratorKey([narrator]);
+  if (!workId || !wanted) return undefined;
+  try {
+    const d = await api<EditionList>(audiobookEditionsPath(workId));
+    const voiced = d.editions.filter(
+      (e) =>
+        englishLang(e.language) &&
+        e.id &&
+        !isLocalEdition(e.id) &&
+        e.requestable !== false &&
+        (narratorKey(e.narrators) === wanted ||
+          (e.narrators || []).some((name) => narratorKey([name]) === wanted))
+    );
+    return (
+      voiced.find((e) => narratorKey(e.narrators) === wanted && e.selected) ||
+      voiced.find((e) => narratorKey(e.narrators) === wanted) ||
+      voiced[0]
     )?.id;
   } catch {
     return undefined;

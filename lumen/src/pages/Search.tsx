@@ -61,6 +61,12 @@ import {
 } from '../recentSearches';
 import { resultArt } from '../resultArt';
 import {
+  albumArtists,
+  creatorFirst,
+  nameLead,
+  titleAndCreatorMatch,
+} from '../searchLead';
+import {
   activeMusicSearchFilters,
   musicSearchFilters,
   normalizeSearchParams,
@@ -71,7 +77,7 @@ import {
 import type { SearchIntentInfo, TopResult } from '../searchStream';
 import { podcastShowHref } from '../searchSuggest';
 import { sessionGeneration } from '../sessionState';
-import { usePrefs } from '../settings';
+import { useExperience, usePrefs } from '../settings';
 import { isAbort, runStreamedSearch } from '../streamedSearch';
 import { BookSeriesResults } from './BookSeriesSearch';
 import { PersonCard } from './People';
@@ -407,23 +413,38 @@ function SearchResults({
   // a new key per history entry, even when Enter pushes the same URL typing already showed
   const entryKey = useLocation().key;
   const extras = useExtras();
+  const experience = useExperience();
   const publicSettings = usePublicSettings();
   const categorySettingsReady = extras.ready;
-  const movieEnabled = extras.categoryEnabled('movie');
-  const tvEnabled = extras.categoryEnabled('tv');
+  const movieEnabled =
+    extras.categoryEnabled('movie') && experience.isMenuVisible('movies');
+  const tvEnabled =
+    extras.categoryEnabled('tv') && experience.isMenuVisible('series');
   const ebookEnabled =
     extras.categoryEnabled('ebook') &&
-    bookFormatServiceEnabled(publicSettings, 'ebook');
+    bookFormatServiceEnabled(publicSettings, 'ebook') &&
+    experience.isMenuVisible('books');
   const audiobookEnabled =
     extras.categoryEnabled('audiobook') &&
-    bookFormatServiceEnabled(publicSettings, 'audiobook');
+    bookFormatServiceEnabled(publicSettings, 'audiobook') &&
+    experience.isMenuVisible('audiobooks');
   // comics join the search once the category is on and its catalogue answers
-  const comicsOn = extras.list.some((e) => e.key === 'comic');
-  const musicOn = extras.list.some((e) => e.key === 'music');
-  const magazinesOn = extras.list.some((e) => e.key === 'magazine');
+  const comicsOn =
+    extras.list.some((e) => e.key === 'comic') &&
+    experience.isMenuVisible('comics');
+  const musicOn =
+    extras.list.some((e) => e.key === 'music') &&
+    experience.isMenuVisible('music');
+  const magazinesOn =
+    extras.list.some((e) => e.key === 'magazine') &&
+    experience.isMenuVisible('magazines');
   // an Audiobookshelf podcast library is set up (probed by useExtras)
-  const podcastsOn = extras.list.some((e) => e.key === 'podcast');
-  const sportsOn = extras.list.some((e) => e.key === 'sports');
+  const podcastsOn =
+    extras.list.some((e) => e.key === 'podcast') &&
+    experience.isMenuVisible('podcasts');
+  const sportsOn =
+    extras.list.some((e) => e.key === 'sports') &&
+    experience.isMenuVisible('sports');
   const term0 = (p.get('q') || '').trim();
   const bookEnabled = ebookEnabled || audiobookEnabled;
   const seriesFormat =
@@ -461,13 +482,17 @@ function SearchResults({
       sportsOn,
     movie: movieEnabled,
     tv: tvEnabled,
-    ebook: ebookEnabled,
-    audio: audiobookEnabled,
-    comic: extras.categoryEnabled('comic'),
-    author: bookEnabled,
-    music: extras.categoryEnabled('music'),
-    magazine: extras.categoryEnabled('magazine'),
-    sports: extras.categoryEnabled('sports'),
+    ebook: ebookEnabled && prefs.showBooks,
+    audio: audiobookEnabled && prefs.showBooks,
+    comic:
+      extras.categoryEnabled('comic') && experience.isMenuVisible('comics'),
+    author: bookEnabled && prefs.showBooks,
+    music: extras.categoryEnabled('music') && experience.isMenuVisible('music'),
+    magazine:
+      extras.categoryEnabled('magazine') &&
+      experience.isMenuVisible('magazines'),
+    sports:
+      extras.categoryEnabled('sports') && experience.isMenuVisible('sports'),
   };
   const currentScopeEnabled = scopeEnabled[f];
   const disabledScope =
@@ -637,6 +662,7 @@ function SearchResults({
         runStreamedSearch<SearchResult>(titlePath, {
           groups: groups.length ? groups : undefined,
           signal: controller.signal,
+          ignoreMusicTopResult: !musicOn,
           onUpdate: (snapshot) => {
             if (!live) return;
             setIntentInfo(snapshot.intent ?? null);
@@ -852,10 +878,34 @@ function SearchResults({
     requestedOrder === 'asc' || requestedOrder === 'desc'
       ? requestedOrder
       : (activeSort?.defaultOrder ?? 'desc');
+  // a title with its author ("saga brian k vaughan") names that book: it is the top result unless
+  // the query's intent found something
+  const namedBook =
+    f === 'all' && term0 && books
+      ? books.find((book) =>
+          titleAndCreatorMatch(term0, book.title, [book.author])
+        )
+      : undefined;
+  const bestTop =
+    namedBook && (!topResult || topResult.reason === 'match')
+      ? ({
+          kind: 'title',
+          reason: 'intent',
+          item: namedBook,
+          works: [],
+        } as unknown as TopResult<SearchResult>)
+      : topResult;
+  // music is never the top result for an account without music access
+  const allowedTop =
+    bestTop &&
+    !musicOn &&
+    (bestTop.item.mediaType === 'album' || bestTop.item.mediaType === 'artist')
+      ? null
+      : bestTop;
   // the top result card (All, first page, best-match order); what it shows is not repeated below
   const topShown =
-    f === 'all' && resultPage === 1 && !sortField && topResult
-      ? topResult
+    f === 'all' && resultPage === 1 && !sortField && allowedTop
+      ? allowedTop
       : null;
   const inTop = new Set(
     topShown
@@ -882,7 +932,7 @@ function SearchResults({
   const authors = orderedTitles.filter(
     (item): item is AuthorResult => item.mediaType === 'author'
   );
-  const albums = orderedTitles.filter(
+  const foundAlbums = orderedTitles.filter(
     (item): item is Album => item.mediaType === 'album'
   );
   const artists = orderedTitles.filter(
@@ -897,7 +947,40 @@ function SearchResults({
   const podcasts = orderedTitles.filter(
     (item): item is PodcastResult => item.mediaType === 'podcast'
   );
-  const bookCards = sortSearchResults(books, sortField, sortOrder);
+  const foundBooks = sortSearchResults(books, sortField, sortOrder);
+  // a plain name that turns out to be an author or a band: their books or music lead ("penn
+  // cole", "radiohead"), unless the query asked for a kind of result or a film has that title
+  const askedKind =
+    !!intentInfo?.mediaType || !!intentInfo?.format || !!intentInfo?.role;
+  const lead =
+    f === 'all' && !sortField && !askedKind && term0
+      ? nameLead({
+          query: term0,
+          authors,
+          books: foundBooks.map((book) => ({
+            creators: [book.author],
+            title: book.title,
+          })),
+          artists,
+          albums: foundAlbums.map((album) => ({
+            creators: albumArtists(album),
+            title: album.title,
+          })),
+          videos: [...movies, ...shows, ...collections],
+        })
+      : [];
+  // within a section, the works by the named author or artist come first
+  const albums = sortField
+    ? foundAlbums
+    : creatorFirst(foundAlbums, term0, albumArtists);
+  const bookCards = sortField
+    ? foundBooks
+    : creatorFirst(
+        foundBooks,
+        term0,
+        (book) => [book.author],
+        (book) => book.firstPublishYear
+      );
   const comicCards = sortSearchResults(comics, sortField, sortOrder);
   const nothing =
     titles !== null &&
@@ -932,6 +1015,7 @@ function SearchResults({
     'podcast',
   ];
   const sectionRank = (type: string) => {
+    if (lead.includes(type)) return lead.indexOf(type) - lead.length;
     const asked = intentInfo?.sections?.indexOf(type) ?? -1;
     return asked >= 0 && f === 'all'
       ? asked
@@ -1006,6 +1090,32 @@ function SearchResults({
           </label>
           {phoneSuggestions.list}
         </div>
+        {!hasSearch && !!recent.length && (
+          <Section
+            title={t('lumen.search.recent', 'Recent searches')}
+            action={
+              <button className="link" onClick={forget}>
+                {t('lumen.search.clear', 'Clear')}
+              </button>
+            }
+          >
+            <div className="recent">
+              {recent.map((r) => (
+                <button
+                  key={r}
+                  className="chip"
+                  onClick={() => {
+                    setQ(r);
+                    setParam('q', r);
+                  }}
+                >
+                  <Icon name="clock" size="sm" />
+                  {r}
+                </button>
+              ))}
+            </div>
+          </Section>
+        )}
         <div
           className="chips"
           role="group"
@@ -1119,32 +1229,6 @@ function SearchResults({
           </div>
         )}
       </header>
-      {!hasSearch && !!recent.length && (
-        <Section
-          title={t('lumen.search.recent', 'Recent searches')}
-          action={
-            <button className="link" onClick={forget}>
-              {t('lumen.search.clear', 'Clear')}
-            </button>
-          }
-        >
-          <div className="recent">
-            {recent.map((r) => (
-              <button
-                key={r}
-                className="chip"
-                onClick={() => {
-                  setQ(r);
-                  setParam('q', r);
-                }}
-              >
-                <Icon name="clock" size="sm" />
-                {r}
-              </button>
-            ))}
-          </div>
-        </Section>
-      )}
       {!hasSearch && (
         <Section title={t('lumen.search.browse', 'Browse')}>
           <div className="chips wrap">
@@ -1243,7 +1327,7 @@ function SearchResults({
           )}
         </div>
       )}
-      {f === 'all' && hasSearch && correctedQuery && (
+      {f === 'all' && hasSearch && correctedQuery && !lead.length && (
         <p className="note search-spelling" role="status">
           {t('lumen.search.showingResultsFor', 'Showing results for {term}', {
             term: correctedQuery,
@@ -1253,6 +1337,8 @@ function SearchResults({
       {f === 'all' &&
         hasSearch &&
         !correctedQuery &&
+        // a query that names an author, a band or a title with its author is no misspelling
+        !lead.length &&
         didYouMean &&
         didYouMean !== term0.toLocaleLowerCase() && (
           <p className="note search-spelling">
