@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { foldedDetails, openDetails } from './detailLayout';
 import {
   closeDiscoveryFilters,
   openAlbumMore,
@@ -480,7 +481,7 @@ test('saved French locale formats movie currency and rating numbers', async ({
   );
 
   await page.goto(testAppPath('/movie/101'));
-  await page.locator('details#details > summary').click();
+  await openDetails(page);
   const budget = await page.evaluate(
     (isBaseline) =>
       new Intl.NumberFormat(isBaseline ? undefined : 'fr', {
@@ -1747,7 +1748,7 @@ test('movie release type labels use the saved locale', async ({ page }) => {
   ]) {
     locale = item.locale;
     await page.goto(testAppPath('/movie/101'));
-    await page.locator('details#details > summary').click();
+    await openDetails(page);
     for (const label of item.labels)
       await expect(page.getByText(label)).toBeVisible();
   }
@@ -1834,7 +1835,7 @@ test('movie and series language and country facts follow the saved locale', asyn
       ['/tv/202', '/series'],
     ]) {
       await page.goto(testAppPath(path));
-      await page.locator('details#details > summary').click();
+      await openDetails(page);
       const language = page.getByRole('link', {
         name: item.language,
         exact: true,
@@ -1854,7 +1855,7 @@ test('movie and series language and country facts follow the saved locale', asyn
       await expect(page.getByText('Provider Country Name')).toHaveCount(0);
       await expect(
         path.startsWith('/movie')
-          ? page.locator('details#details')
+          ? page.locator('#details')
           : page.locator('#seasons')
       ).toContainText(item.date);
       expect(
@@ -2186,6 +2187,10 @@ test('card title preferences save only changed categories and apply to posters',
 test('video credits remember scoped pins and leave failed saves retryable', async ({
   page,
 }) => {
+  test.skip(
+    !foldedDetails(page),
+    'wide windows show credits open; detail-desktop-layout.spec.ts covers them'
+  );
   await fixtures(page);
   const cast = [
     { id: 10, name: 'Fixture Actor', character: 'Lead' },
@@ -2721,6 +2726,10 @@ test('book collections and subjects remember scoped pins', async ({ page }) => {
 test('subject tags share browser visibility and open filtered video discovery', async ({
   page,
 }) => {
+  test.skip(
+    !foldedDetails(page),
+    'wide windows leave subject tags off the page'
+  );
   await fixtures(page);
   const keywords = [{ id: 73, name: 'Space travel' }];
   await page.route('**/api/v1/auth/me', (route) =>
@@ -3525,8 +3534,9 @@ test('whole-series confirmation reports the seasons SeerrNG accepted', async ({
     });
   });
   await page.goto(testAppPath('/tv/202'));
+  // one season of two is missing: the button says it requests the missing one
   await page
-    .getByRole('button', { name: 'Request 1 season', exact: true })
+    .getByRole('button', { name: 'Request 1 missing season', exact: true })
     .filter({ visible: true })
     .first()
     .click();
@@ -4499,11 +4509,11 @@ test('production country links open the matching movie and series filters', asyn
     })
   );
   await page.goto(testAppPath('/movie/101'));
-  await page.locator('summary').getByText('Details', { exact: true }).click();
+  await openDetails(page);
   await page.getByRole('link', { name: 'Canada', exact: true }).click();
   await expectAppUrl(page, /\/movies\?country=CA$/);
   await page.goto(testAppPath('/tv/202'));
-  await page.locator('summary').getByText('Details', { exact: true }).click();
+  await openDetails(page);
   await page.getByRole('link', { name: 'Japan', exact: true }).click();
   await expectAppUrl(page, /\/series\?country=JP$/);
 });
@@ -4531,7 +4541,7 @@ test('series network details open the matching discovery query', async ({
     route.fulfill({ json: { id: 42, name: 'Fixture Network' } })
   );
   await page.goto(testAppPath('/tv/202'));
-  await page.locator('summary').getByText('Details', { exact: true }).click();
+  await openDetails(page);
   await expect(
     page.getByText('Unmapped Network', { exact: false })
   ).toBeVisible();
@@ -4593,7 +4603,7 @@ test('movie studio details open the matching discovery query', async ({
     route.fulfill({ json: { id: 42, name: 'Fixture Studio' } })
   );
   await page.goto(testAppPath('/movie/101'));
-  await page.locator('summary').getByText('Details', { exact: true }).click();
+  await openDetails(page);
   const query = page.waitForRequest((request) => {
     const url = new URL(request.url());
     return (
@@ -7001,6 +7011,10 @@ test('configured music shelves preserve genre and yearly chart in Music', async 
 test('movie associations preserve related identities and explanations', async ({
   page,
 }) => {
+  test.skip(
+    !foldedDetails(page),
+    'wide windows leave the associations link off the movie page'
+  );
   await fixtures(page);
   await page.route(
     '**/api/v1/association/movie/101?includeWeak=true',
@@ -7778,6 +7792,9 @@ test('Franchise opens related titles and confirms a server-authorized relationsh
     route.fulfill({ json: { results: [] } })
   );
   await page.goto(testAppPath('/tv/202'));
+  // wide windows keep Franchise in the hero's More actions menu
+  if (!foldedDetails(page))
+    await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('link', { name: 'Franchise', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Franchise for Fixture Series' })
@@ -12811,7 +12828,7 @@ test('movie and series details use separate account regions for providers and ra
     ['/tv/202', '15', 'TV-MA', 'series'],
   ]) {
     await page.goto(testAppPath(path));
-    await page.locator('summary').getByText('Details', { exact: true }).click();
+    await openDetails(page);
     await expect(
       page.getByText('Streaming Providers', { exact: true })
     ).toBeVisible();
