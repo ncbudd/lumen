@@ -2826,6 +2826,9 @@ export const messages = {
   'lumen.adminSettings.signInHelp':
     'Jellyfin and Emby: show the username and password boxes straight away, without naming the media server. With buttons, each device opens the way it last signed in.',
   'lumen.adminSettings.signInPage': 'Sign-in page',
+  'lumen.adminSettings.showFullSeerrHelp':
+    'Shows a button on the sign-in page that opens full SeerrNG. Turn it off to keep people in Lumen.',
+  'lumen.adminSettings.showFullSeerr': 'Show Open Full SeerrNG',
   'lumen.adminSettings.signInSection': 'Sign-in and media server',
   'lumen.adminSettings.storageIncluded':
     'Included Lumen cannot save its settings. Check that SeerrNG’s config volume is writable.',
@@ -4778,6 +4781,11 @@ export const messages = {
   'lumen.movie.action.request': 'Request',
   'lumen.movie.action.request4k': 'Request 4K',
   'lumen.movie.action.request4kApproval': 'Request 4K Approval',
+  'lumen.movie.3d.available': '3D in library',
+  'lumen.movie.3d.downloading': '3D downloading',
+  'lumen.movie.3d.request': 'Request in 3D',
+  'lumen.movie.3d.requested': '3D requested',
+  'lumen.movie.3d.sent': '3D request sent',
   'lumen.movie.action.requestApproval': 'Request Approval',
   'lumen.movie.action.requestOnRelease': 'Request · downloads on release',
   'lumen.movie.fact.budget': 'Budget',
@@ -8088,6 +8096,12 @@ export const messages = {
   'lumen.videoRating.showAll': 'Show all {count} ratings',
   'lumen.status.hdAnd4k': 'HD + 4K',
   'lumen.detail.showAllCount': 'Show all ({count})',
+  'lumen.detail.cast': 'Cast',
+  'lumen.detail.fullCastCrew': 'Full Cast & Crew',
+  'lumen.detail.allDetails': 'All details',
+  'lumen.detail.fewerDetails': 'Fewer details',
+  'lumen.movie.fact.release': 'Release',
+  'lumen.movie.fact.studio': 'Studio',
   'lumen.detail.castCrew': 'Cast & Crew',
   'lumen.detail.details': 'Details',
   'lumen.music.creditsDetails': 'Credits & Details',
@@ -8557,6 +8571,8 @@ export const messages = {
     'Configure instance branding, member preference defaults, locks, and You page visibility.',
   'lumen.settingsSearch.help.admin-lumen-signin-server':
     'Customize the media server product name, sign-in button layout, and companion links.',
+  'lumen.settingsSearch.help.admin-lumen-login-full-seerr':
+    'Shows a button on the sign-in page that opens full SeerrNG. Turn it off to keep people in Lumen.',
   'lumen.settingsSearch.help.admin-lumen-branding':
     'Set the Lumen brand title, upload a custom logo, tab icon, and choose logo framing.',
   'lumen.settingsSearch.help.admin-lumen-defaults':
@@ -9366,6 +9382,8 @@ export const messages = {
     'JSON array with {serviceType, serviceId?, remoteRoot, localRoot}. Maps remote *arr paths to read-only mounts inside SeerrNG for serving downloads.',
   'lumen.help.detail.admin-lumen-signin-server':
     'Overrides the detected media server product or custom display label shown in Lumen sign-in buttons, status badges, and Companion links.',
+  'lumen.help.detail.admin-lumen-login-full-seerr':
+    'On by default. Turn it off when members should only use Lumen, for example when Lumen runs as a separate companion and Keep Non-Administrators in Lumen is not available. Admins still reach full SeerrNG from the Lumen menu.',
   'lumen.help.summary.admin-lumen-login-style':
     'Choose between sign-in provider buttons or an immediate credential form.',
   'lumen.help.detail.admin-lumen-login-style':
@@ -10177,4 +10195,19 @@ export const messages = {
   'lumen.experience.preview.readOnly': 'Read-only preview',
   'lumen.experience.profileVsPermissionNote':
     "Profiles choose what members see. Permissions choose what they're allowed to do, like seeing other people's requests.",
+  'lumen.tv.pickOrEntire': 'Pick seasons, or request the entire series.',
+  'lumen.tv.requestSelectedSeasons': 'Request selected seasons',
+  'lumen.tv.requestMissingSeason': 'Request 1 missing season',
+  'lumen.tv.pickSeasonsFirst': 'Pick seasons first',
+  'lumen.tv.requestSpecials': 'Request Specials',
+  'lumen.videoRating.criticsChip': 'Rotten Tomatoes',
+  'lumen.videoRating.audienceChip': 'RT Audience',
+  'lumen.videoRating.moreCount': '+{count} more',
+  'lumen.mediaServerSavedItem.linkToUse': 'Link {server} to use the {list}',
+  'lumen.tv.requestSeasonNamed': 'Request {season}',
+  'lumen.tv.showEpisodesOf': 'Show episodes of {season}',
+  'lumen.tv.hideEpisodesOf': 'Hide episodes of {season}',
+  'lumen.tv.episodesLoadFailure': 'Could not load episodes',
+  'lumen.tv.episodeNumber': 'Episode {number}',
+  'lumen.tv.minutes': '{count} min',
 } as const;
