@@ -869,11 +869,18 @@ test('quick request waits for destination details and ignores stale server repli
   await expect
     .poll(() => posts.filter((p) => p.path === '/request').length)
     .toBe(1);
-  expect(posts.find((p) => p.path === '/request')?.body).toMatchObject({
+  const body = posts.find((p) => p.path === '/request')?.body;
+  expect(body).toMatchObject({
     serverId: 1,
-    profileId: 4,
-    rootFolder: '/movies',
+    requesterSelectedOptions: {
+      profile: false,
+      rootFolder: false,
+      tags: false,
+      languageProfile: false,
+    },
   });
+  expect(body).not.toHaveProperty('profileId');
+  expect(body).not.toHaveProperty('rootFolder');
   expect(errors).toEqual([]);
 });
 
@@ -1280,7 +1287,58 @@ test('admins choose server, quality and folder on poster quick requests', async 
     serverId: 1,
     profileId: 6,
     rootFolder: '/movies-kids',
+    requesterSelectedOptions: {
+      profile: true,
+      rootFolder: true,
+      tags: false,
+      languageProfile: false,
+    },
   });
+  expect(errors).toEqual([]);
+});
+
+test('a regular user can route a quick request to a granted server with ID zero', async ({
+  page,
+}, info) => {
+  const { posts, errors } = await fixtures(page, { permissions: 32 });
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({
+      json: {
+        id: 1,
+        displayName: 'fam',
+        permissions: 32,
+        requestServices: ['radarr:0'],
+      },
+    })
+  );
+  await page.route('**/api/v1/service/radarr', (route) =>
+    route.fulfill({
+      json: [
+        { id: 0, name: 'Kids', requestButtonLabel: 'Family', isDefault: false },
+        { id: 1, name: 'Main', isDefault: true },
+        {
+          id: 2,
+          name: 'Private',
+          requestButtonLabel: 'Private',
+          isDefault: false,
+        },
+      ],
+    })
+  );
+  await page.goto(testAppPath('/movies'));
+  await quickRequest(page, 'Fresh Pick');
+  const picker = page.getByRole('alertdialog');
+  await expect(picker.locator('option')).toHaveText(['Main', 'Family (Kids)']);
+  await picker.getByRole('combobox').selectOption({ label: 'Family (Kids)' });
+  expect(posts.some((p) => p.path === '/request')).toBe(false);
+  await page.screenshot({
+    path: info.outputPath('granted-destination.png'),
+    animations: 'disabled',
+  });
+  await picker.getByRole('button', { name: 'Request', exact: true }).click();
+  await expect
+    .poll(() => posts.filter((p) => p.path === '/request').map((p) => p.body))
+    .toEqual([{ mediaType: 'movie', mediaId: 302, requestServiceServerId: 0 }]);
   expect(errors).toEqual([]);
 });
 
@@ -1782,6 +1840,22 @@ test('a filtered view that keeps finding titles keeps loading as you scroll', as
     0
   );
   // and it stops once the screen is full instead of walking every page
+  // A page triggered by the last wheel event can still be in flight.
+  // Wait for the completed batch to render before measuring idle requests.
+  await expect
+    .poll(
+      async () => {
+        const start = pages;
+        const posters = await page.locator('.grid .poster').count();
+        await page.waitForTimeout(500);
+        return (
+          pages === start &&
+          (await page.locator('.grid .poster').count()) === posters
+        );
+      },
+      { timeout: 10000 }
+    )
+    .toBe(true);
   const settled = pages;
   await page.waitForTimeout(1500);
   expect(pages).toBe(settled);
@@ -3888,15 +3962,17 @@ test('HD controls reset after a 4K advanced request becomes pending', async ({
   expect(bodies[0]).toMatchObject({
     is4k: true,
     serverId: 2,
-    profileId: 44,
-    rootFolder: '/uhd',
+    requesterSelectedOptions: { profile: false, rootFolder: false },
   });
   expect(bodies[1]).toMatchObject({
     is4k: false,
     serverId: 0,
-    profileId: 4,
-    rootFolder: '/movies',
+    requesterSelectedOptions: { profile: false, rootFolder: false },
   });
+  for (const body of bodies) {
+    expect(body).not.toHaveProperty('profileId');
+    expect(body).not.toHaveProperty('rootFolder');
+  }
   await page.screenshot({
     path: info.outputPath('hd-after-4k.png'),
     fullPage: true,
