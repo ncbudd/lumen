@@ -1311,6 +1311,210 @@ test('admin default can switch the request sheet off', async ({ page }) => {
     .toBe(1);
 });
 
+test('My Books connects a personal account and displays unmatched imports', async ({
+  page,
+}, info) => {
+  await fixtures(page, { permissions: 32 });
+  let connected = false;
+  await page.route('**/api/v1/my-books/**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (path.endsWith('/connection')) {
+      if (req.method() === 'POST') {
+        expect(req.postDataJSON()).toEqual({
+          username: 'member',
+          password: 'fixture',
+        });
+        connected = true;
+        return route.fulfill({ status: 204 });
+      }
+      if (req.method() === 'DELETE') {
+        connected = false;
+        return route.fulfill({ status: 204 });
+      }
+      return route.fulfill({ json: { configured: true, connected } });
+    }
+    if (!connected) return route.fulfill({ status: 401 });
+    if (path.endsWith('/libraries'))
+      return route.fulfill({
+        json: [{ id: 'member-books', name: 'Member Books' }],
+      });
+    if (path.endsWith('/cover'))
+      return route.fulfill({
+        contentType: 'image/png',
+        body: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+          'base64'
+        ),
+      });
+    return route.fulfill({
+      json: {
+        items: [
+          {
+            id: 'import-1',
+            title: 'Personal Import',
+            author: 'Member Author',
+            audio: true,
+            cover: '/api/v1/my-books/items/import-1/cover',
+            url: 'https://abs.example.test/item/import-1',
+          },
+        ],
+        hasMore: false,
+      },
+    });
+  });
+  await page.goto(testAppPath('/my-books'));
+  await page.getByLabel('Username').fill('member');
+  await page.getByLabel('Password').fill('fixture');
+  await page
+    .getByRole('button', { name: 'Connect Audiobookshelf', exact: true })
+    .click();
+  await expect(
+    page.getByRole('link', { name: 'Personal Import', exact: true })
+  ).toHaveAttribute('href', 'https://abs.example.test/item/import-1');
+  await expect(page.locator('.poster img')).toHaveAttribute(
+    'src',
+    '/api/v1/my-books/items/import-1/cover'
+  );
+  await expect(
+    page.getByRole('link', { name: 'SeerrNG Details', exact: true })
+  ).toHaveCount(0);
+  await page.screenshot({
+    path: info.outputPath('my-books.png'),
+    animations: 'disabled',
+  });
+  await page
+    .getByRole('button', { name: 'Disconnect Audiobookshelf', exact: true })
+    .click();
+  await expect(page.getByLabel('Username')).toBeVisible();
+  await expect(page.getByText('Personal Import', { exact: true })).toHaveCount(
+    0
+  );
+});
+
+test('connected shelves browse the configured source without touching acquisition', async ({
+  page,
+}, info) => {
+  const { posts } = await fixtures(page, { permissions: 32 });
+  await page.route('**/api/v1/library-sources', (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: 'romm',
+          label: 'Household Games',
+          category: 'game',
+          provider: 'romm',
+        },
+        {
+          id: 'komga',
+          label: 'Household Comics',
+          category: 'comic',
+          provider: 'komga',
+        },
+      ],
+    })
+  );
+  await page.route('**/api/v1/library-sources/*/items?*', (route) => {
+    const url = new URL(route.request().url());
+    const comic = url.pathname.includes('/komga/');
+    return route.fulfill({
+      json: {
+        items: [
+          {
+            id: '1',
+            title: comic ? 'Library Comic' : 'Library Game',
+            url: comic
+              ? 'https://komga.example.test/series/1'
+              : 'https://romm.example.test/rom/1',
+          },
+        ],
+        hasMore: false,
+      },
+    });
+  });
+  await page.goto(testAppPath('/library-sources'));
+  await expect(page.getByRole('link', { name: 'Library Game' })).toBeVisible();
+  await page.getByLabel('Library Source').selectOption('komga');
+  await expect(
+    page.getByRole('link', { name: 'Library Comic' })
+  ).toHaveAttribute('href', 'https://komga.example.test/series/1');
+  const search = page.getByRole('searchbox', {
+    name: 'Search Connected Library',
+  });
+  await search.fill('Comic');
+  const searched = page.waitForRequest(
+    (request) => new URL(request.url()).searchParams.get('query') === 'Comic'
+  );
+  await page
+    .getByRole('button', { name: 'Search', exact: true })
+    .filter({ visible: true })
+    .last()
+    .click();
+  await searched;
+  await page.screenshot({
+    path: info.outputPath('connected-libraries.png'),
+    animations: 'disabled',
+  });
+  expect(posts).toEqual([]);
+});
+
+test('Lumen name styling previews, saves, and resets without changing the browser title', async ({
+  page,
+}) => {
+  const config = { branding: { name: 'MediaNest' } };
+  await fixtures(page, { config });
+  let saved: Record<string, unknown> | undefined;
+  await page.route('**/lumen/config', (route) => {
+    if (route.request().method() !== 'PUT')
+      return route.fulfill({ json: { canSave: true, folder: 'ok' } });
+    saved = route.request().postDataJSON();
+    Object.assign(config, saved);
+    return route.fulfill({ json: { saved: true } });
+  });
+  await page.goto(testAppPath('/me/lumen'));
+  await openSections(page);
+  const color = page.getByLabel('Name Color', { exact: true });
+  await color.fill('#ffffff');
+  await page.getByLabel('Accent Color', { exact: true }).fill('#a78bfa');
+  await page.getByLabel('Accent Text', { exact: true }).fill('Nest');
+  await page.getByLabel('Name Weight', { exact: true }).selectOption('600');
+  await page.getByLabel('Name Size', { exact: true }).selectOption('20');
+  const preview = page.locator('.cfg-preview .brand-name');
+  await expect(preview).toHaveText('MediaNest');
+  await expect(preview).toHaveCSS('font-weight', '600');
+  await expect(preview).toHaveCSS('font-size', '20px');
+  await expect(preview.getByText('Nest')).toHaveCSS(
+    'color',
+    'rgb(167, 139, 250)'
+  );
+  const save = page.getByRole('button', {
+    name: 'Save for everyone',
+    exact: true,
+  });
+  await save.click();
+  await expect
+    .poll(() => saved?.branding)
+    .toEqual({
+      name: 'MediaNest',
+      nameStyle: {
+        color: '#ffffff',
+        accentColor: '#a78bfa',
+        accentText: 'Nest',
+        weight: 600,
+        size: 20,
+      },
+    });
+  await page.reload();
+  await openSections(page);
+  await expect(page).toHaveTitle('MediaNest');
+  await page
+    .getByRole('button', { name: 'Reset Name Styling', exact: true })
+    .click();
+  await expect(color).toHaveValue('');
+  await save.click();
+  await expect.poll(() => saved?.branding).toEqual({ name: 'MediaNest' });
+});
+
 test('custom name, logo and tab icon', async ({ page }, info) => {
   await fixtures(page, {
     signedIn: false,
@@ -2330,7 +2534,10 @@ test('request managers without Manage Users get no Request as', async ({
 test('Request 4K is offered before the HD copy exists, and goes to the 4K server', async ({
   page,
 }) => {
-  const { posts } = await fixtures(page, { permissions: 2 });
+  const { posts } = await fixtures(page, {
+    permissions: 2,
+    config: { defaults: { requestOptions: false } },
+  });
   await page.route('**/api/v1/settings/public', (route) =>
     route.fulfill({
       json: {
@@ -2595,15 +2802,17 @@ test('Advanced options on a movie list the 4K server, and picking it requests 4K
     route.fulfill({ json: paged([]) })
   );
   await page.goto(testAppPath('/movie/302'));
-  await page.getByText('Advanced Request Options').click();
-  const server = page.getByLabel('Server');
+  await page.getByRole('button', { name: 'Request', exact: true }).click();
+  const sheet = page.getByRole('alertdialog', { name: 'Request Fresh Pick' });
+  const server = sheet.getByLabel('Server');
   await expect(server).toContainText('Radarr UHD');
   await expect(server.locator('option[value="2"]')).toHaveText(
     'Radarr UHD · 4K (default)'
   );
   await server.selectOption('2');
-  await expect(page.getByLabel('Folder')).toBeVisible();
-  await page.getByRole('button', { name: 'Request', exact: true }).click();
+  await expect(sheet.getByLabel('Folder')).toBeVisible();
+  expect(posts.filter((p) => p.path === '/request')).toHaveLength(0);
+  await sheet.getByRole('button', { name: 'Request', exact: true }).click();
   await expect
     .poll(() => posts.filter((p) => p.path === '/request').length)
     .toBe(1);
@@ -3656,21 +3865,22 @@ test('HD controls reset after a 4K advanced request becomes pending', async ({
     })
   );
   await page.goto(testAppPath('/movie/302'));
-  await page.getByText('Advanced Request Options').click();
-  await page.getByLabel('Server').selectOption('2');
-  await expect(page.getByLabel('Folder')).toHaveValue('/uhd');
+  const request = page.getByRole('button', { name: 'Request', exact: true });
+  const sheet = page.getByRole('alertdialog', { name: 'Request Fresh Pick' });
+  await request.click();
+  await sheet.getByLabel('Server').selectOption('2');
+  await expect(sheet.getByLabel('Folder')).toHaveValue('/uhd');
   pending = true;
-  await page.getByRole('button', { name: 'Request', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Request', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Request 4K' })).toHaveCount(0);
-  if (!(await page.getByLabel('Server').isVisible()))
-    await page.getByText('Advanced Request Options').click();
+  await request.click();
   await expect(page.getByLabel('Server')).toHaveValue('0');
   await expect(page.getByLabel('Folder')).toHaveValue('/movies');
   await page.screenshot({
     path: info.outputPath('hd-selection-after-4k.png'),
     fullPage: true,
   });
-  await page.getByRole('button', { name: 'Request', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Request', exact: true }).click();
   await expect
     .poll(() => posts.filter((p) => p.path === '/request').length)
     .toBe(2);
@@ -3797,6 +4007,11 @@ test('4K series selection uses 4K season ownership even when every HD season is 
       exact: true,
     })
     .click();
+  const sheet = page.getByRole('alertdialog');
+  await expect(sheet.getByLabel('Server')).toHaveValue('2');
+  await expect(sheet.getByLabel('Folder')).toHaveValue('/tv4k');
+  expect(posts.filter((p) => p.path === '/request')).toHaveLength(0);
+  await sheet.getByRole('button', { name: 'Request', exact: true }).click();
   await expect
     .poll(() => posts.filter((p) => p.path === '/request').length)
     .toBe(1);
