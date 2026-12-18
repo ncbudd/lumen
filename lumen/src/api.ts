@@ -4,6 +4,7 @@ import { markAllStale } from './apiCache';
 import { takeEarlyAnswer } from './boot';
 import { localizeServerMessage } from './serverRefusals';
 import { isExperiencePreviewActive } from './sessionState';
+import { webHref } from './webHref';
 
 export function csrfHeaders(): Record<string, string> {
   const token = document.cookie
@@ -60,6 +61,26 @@ export const strictQuery = (path: string) => {
   );
 };
 
+export function apiTarget(path: string) {
+  const route = path.split('?', 1)[0];
+  if (
+    !route.startsWith('/') ||
+    route.includes('//') ||
+    path.includes('#') ||
+    route.includes('\\') ||
+    route.split('/').some((part) => /^(?:\.|%2e){1,2}$/i.test(part))
+  ) {
+    throw new ApiError(400, 'Invalid API path.');
+  }
+  const target = new URL('/api/v1/', 'https://lumen.invalid');
+  target.pathname += route.slice(1);
+  target.search = strictQuery(path).slice(route.length);
+  if (!target.pathname.startsWith('/api/v1/')) {
+    throw new ApiError(400, 'Invalid API path.');
+  }
+  return target.pathname + target.search;
+}
+
 export async function api<T>(
   path: string,
   {
@@ -72,6 +93,7 @@ export async function api<T>(
   } = {},
   response: 'json' | 'empty' = 'json'
 ): Promise<T> {
+  const target = apiTarget(path);
   const method = init.method?.toUpperCase() ?? 'GET';
   if (method !== 'GET' && method !== 'HEAD') assertLumenMutationAllowed();
   // the page's first questions may already be on their way (lumen-boot.js)
@@ -80,12 +102,13 @@ export async function api<T>(
   const res =
     // an early question lost on the network is simply asked again
     (early && (await early.catch(() => null))) ||
-    (await fetch('/api/v1' + strictQuery(path), {
+    (await fetch(target, {
       credentials: 'same-origin',
       // SeerrNG marks detail responses cacheable for 5 minutes (stale for 30), which would hide
       // a request someone just made. Revalidate every time; unchanged answers come back as 304.
       cache: 'no-cache',
       ...init,
+      mode: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
         ...csrfHeaders(),
@@ -535,7 +558,7 @@ function localArt(raw: string) {
   return LOCAL_ART_ROUTE.test(path) &&
     !raw.includes('\\') &&
     isSafeImagePath(path)
-    ? raw
+    ? webHref(raw)
     : undefined;
 }
 
@@ -551,9 +574,9 @@ export const artUrl = (url?: string | null) => {
   const to = Object.hasOwn(PROXIED_ART, u.hostname)
     ? PROXIED_ART[u.hostname]
     : undefined;
-  if (!to) return u.href;
+  if (!to) return webHref(u.href);
   const path = proxiedArtPath(url, u.hostname);
-  return path ? to + path : undefined;
+  return path ? webHref(to + path) : undefined;
 };
 
 // a book cover through the image proxy; Open Library covers come in the medium size for

@@ -26,9 +26,11 @@ COPY src/components/Setup/setupDefaultsLogic.ts /app/src/components/Setup/setupD
 COPY server/utils/advancedThemeOverrides.ts /app/server/utils/advancedThemeOverrides.ts
 RUN npm run build
 
-FROM nginx:1.30.7-alpine@sha256:bef154735288bc38d99fac41ae63730684bcc661503673a04a0f9bc526ba8598
-# Refresh the runtime packages with fixes published after the base image build.
-RUN apk upgrade --no-cache busybox busybox-binsh ssl_client libcrypto3 libssl3 libxml2 libxslt zlib
+# The official Debian image provides matching nginx and njs packages.
+FROM nginx:1.30.9-trixie@sha256:2ece2c0e9b7e6585b9877609bb3d843d8fd336abc61a05b5b11661e313fdc442
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends && \
+    rm -rf /var/lib/apt/lists/*
 # SEERR_URL (or SEERR_INTERNAL_URL) = how this container reaches SeerrNG, e.g. http://seerrng:5055
 ENV SEERR_URL=http://seerrng:5055
 # SEERR_FULL_URL (or SEERR_BROWSER_URL) = the address people open full SeerrNG at, for
@@ -47,7 +49,7 @@ COPY --from=build /app/lumen/dist /usr/share/nginx/html
 # deliberately not created here, so settings are never saved inside a container that an
 # update would replace. Without it the admin page offers lumen-config.json as a download.
 COPY lumen/deploy/lumen-config.js /etc/nginx/lumen/lumen-config.js
-RUN sed -i '1i load_module modules/ngx_http_js_module.so;' /etc/nginx/nginx.conf
+RUN sed -i '1i load_module /usr/lib/nginx/modules/ngx_http_js_module.so;' /etc/nginx/nginx.conf
 # The entrypoint renders only proxy configuration. Everything nginx writes (that
 # configuration, its temporary files and PID) goes under /tmp, so the image runs as any
 # unprivileged user: nginx (101) by default, or e.g. `user: "1000:1000"` in compose to match
