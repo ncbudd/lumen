@@ -1,4 +1,11 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   Link,
   NavLink,
@@ -153,6 +160,26 @@ export default function Shell({ children }: { children: ReactNode }) {
   const { prefs } = usePrefs();
   // Profiles are presentation, never permission: the server keeps enforcing permissions and profiles can only hide, never grant.
   const experience = useExperience();
+  const previewBanner = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const banner = previewBanner.current;
+    const root = document.documentElement;
+    if (!banner) return;
+    // Preview text and actions can wrap differently after rotation or a locale change.
+    const syncHeight = () => {
+      root.style.setProperty(
+        '--preview-height',
+        `${Math.ceil(banner.getBoundingClientRect().height)}px`
+      );
+    };
+    syncHeight();
+    const observer = new ResizeObserver(syncHeight);
+    observer.observe(banner);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--preview-height');
+    };
+  }, [experience.isPreview]);
   const connectedSources = useApi<{ category: string }[]>(
     experience.isMenuVisible('myMedia') ? '/library-sources' : null
   ).data;
@@ -207,6 +234,11 @@ export default function Shell({ children }: { children: ReactNode }) {
     return serviceVisible && categoryEnabled;
   };
   const loc = useLocation();
+  const animePath = '/series?keywords=210024';
+  const animeActive =
+    prefs.showAnime &&
+    loc.pathname === '/series' &&
+    new URLSearchParams(loc.search).get('keywords') === '210024';
   const [moreOpen, setMoreOpen] = useState(false);
   useEffect(() => setMoreOpen(false), [loc.pathname]);
   useEffect(() => {
@@ -366,6 +398,9 @@ export default function Shell({ children }: { children: ReactNode }) {
   const nav = useNavigate();
   const q = useRef<HTMLInputElement>(null);
   const detail =
+    /^\/(author\/[^/]+|book-series(?!\/requests(?:\/|$))(?:\/.*)?)\/?$/.test(
+      loc.pathname
+    ) ||
     /^\/(movie|tv|book|music|artist|podcasts|comic|magazine|game|sportarr|adult|collection)\/./.test(
       loc.pathname
     );
@@ -796,104 +831,135 @@ export default function Shell({ children }: { children: ReactNode }) {
           >
             <BrandMark />
           </Link>
-          <details
-            className="nav-group"
-            key={`discover-${isDiscoverPath}`}
-            open={isDiscoverPath || undefined}
-          >
-            <summary
-              className={`nav-group-toggle nav-group-discover${loc.pathname === '/' ? 'active' : ''}`}
-              aria-current={loc.pathname === '/' ? 'page' : undefined}
+          {/* Discover is a page and a category group: the row goes home, the chevron opens the group. */}
+          <div className="nav-discover">
+            <NavLink
+              to="/"
+              end
+              onClick={toTop('/')}
+              className={({ isActive }) => (isActive ? 'active' : '')}
             >
               <Icon name="home" />
-              <span>{t('components.Layout.Sidebar.discover', 'Discover')}</span>
-              <Icon name="chev" />
-            </summary>
-            <div className="nav-group-content">
-              {SIDE.filter(
-                ([h]) =>
-                  h !== '/' &&
-                  pathVisible(h) &&
-                  (prefs.showBooks || !isBook(h)) &&
-                  categoryVisible(h)
-              ).map(([h, i, message, fallback]) => (
-                <NavLink
-                  key={h}
-                  to={h}
-                  end={h === '/'}
-                  onClick={toTop(h)}
-                  className={({ isActive }) => (isActive ? 'active' : '')}
-                >
-                  <Icon name={i} />
-                  {t(message, fallback)}
-                </NavLink>
-              ))}
-              {extras.ready &&
-                menuVisible('bookRecommendations') &&
-                bookRecommendations &&
-                (categoryVisible('/books') ||
-                  categoryVisible('/audiobooks')) && (
-                  <NavLink
-                    to={
-                      categoryVisible('/books')
-                        ? '/books/recommendations'
-                        : '/books/recommendations?format=audiobook'
-                    }
-                    onClick={toTop('/books/recommendations')}
-                    className={({ isActive }) => (isActive ? 'active' : '')}
-                  >
-                    <Icon name="book" />
-                    {t('lumen.books.recommendations', 'Book Recommendations')}
-                  </NavLink>
-                )}
-              {extras.list.some(
-                (e) => e.key === 'music' && pathVisible(e.path)
-              ) && (
-                <NavLink
-                  to="/music"
-                  onClick={toTop('/music')}
-                  className={({ isActive }) => (isActive ? 'active' : '')}
-                >
-                  <Icon name="music" />
-                  {t('lumen.nav.browseMusic', 'Browse Music')}
-                </NavLink>
-              )}
-              {extras.ready &&
-                extras.list.some(
+              {t('components.Layout.Sidebar.discover', 'Discover')}
+            </NavLink>
+            <details
+              className="nav-group"
+              key={`discover-${isDiscoverPath}`}
+              open={isDiscoverPath || undefined}
+            >
+              <summary className="nav-group-toggle nav-group-discover">
+                <span className="sr">
+                  {t('lumen.nav.discoverCategories', 'Discover categories')}
+                </span>
+                <Icon name="chev" />
+              </summary>
+              <div className="nav-group-content">
+                {SIDE.filter(
+                  ([h]) =>
+                    h !== '/' &&
+                    pathVisible(h) &&
+                    (prefs.showBooks || !isBook(h)) &&
+                    categoryVisible(h)
+                ).map(([h, i, message, fallback]) => (
+                  <Fragment key={h}>
+                    <NavLink
+                      aria-current={
+                        h === '/series' && animeActive ? false : 'page'
+                      }
+                      to={h}
+                      end={h === '/'}
+                      onClick={toTop(h)}
+                      className={({ isActive }) =>
+                        isActive && !(h === '/series' && animeActive)
+                          ? 'active'
+                          : ''
+                      }
+                    >
+                      <Icon name={i} />
+                      {t(message, fallback)}
+                    </NavLink>
+                    {h === '/series' && prefs.showAnime && (
+                      <Link
+                        to={animePath}
+                        onClick={toTop(animePath)}
+                        className={animeActive ? 'active' : ''}
+                        aria-current={animeActive ? 'page' : undefined}
+                      >
+                        <Icon name="tv" />
+                        {t('lumen.servarr.anime', 'Anime')}
+                      </Link>
+                    )}
+                  </Fragment>
+                ))}
+                {extras.ready &&
+                  menuVisible('bookRecommendations') &&
+                  bookRecommendations &&
+                  (categoryVisible('/books') ||
+                    categoryVisible('/audiobooks')) && (
+                    <NavLink
+                      to={
+                        categoryVisible('/books')
+                          ? '/books/recommendations'
+                          : '/books/recommendations?format=audiobook'
+                      }
+                      onClick={toTop('/books/recommendations')}
+                      className={({ isActive }) => (isActive ? 'active' : '')}
+                    >
+                      <Icon name="book" />
+                      {t('lumen.books.recommendations', 'Book Recommendations')}
+                    </NavLink>
+                  )}
+                {extras.list.some(
                   (e) => e.key === 'music' && pathVisible(e.path)
-                ) &&
-                menuVisible('collectorPicks') &&
-                collectorPicks &&
-                extras.categoryEnabled('music') && (
+                ) && (
                   <NavLink
-                    to="/music/collectors"
-                    onClick={toTop('/music/collectors')}
+                    to="/music"
+                    onClick={toTop('/music')}
                     className={({ isActive }) => (isActive ? 'active' : '')}
                   >
                     <Icon name="music" />
-                    {t('lumen.music.collectorPicks', 'Collector Picks')}
+                    {t('lumen.nav.browseMusic', 'Browse Music')}
                   </NavLink>
                 )}
-              {/* Optional catalogs appear only when enabled on this server. */}
-              {extras.list
-                .filter(
-                  (e) =>
-                    e.key !== 'music' && e.key !== 'game' && pathVisible(e.path)
-                )
-                .map((e) => (
-                  <Fragment key={e.path}>
+                {extras.ready &&
+                  extras.list.some(
+                    (e) => e.key === 'music' && pathVisible(e.path)
+                  ) &&
+                  menuVisible('collectorPicks') &&
+                  collectorPicks &&
+                  extras.categoryEnabled('music') && (
                     <NavLink
-                      to={e.path}
-                      onClick={toTop(e.path)}
+                      to="/music/collectors"
+                      onClick={toTop('/music/collectors')}
                       className={({ isActive }) => (isActive ? 'active' : '')}
                     >
-                      <Icon name={e.icon} />
-                      {t(e.message, e.label)}
+                      <Icon name="music" />
+                      {t('lumen.music.collectorPicks', 'Collector Picks')}
                     </NavLink>
-                  </Fragment>
-                ))}
-            </div>
-          </details>
+                  )}
+                {/* Optional catalogs appear only when enabled on this server. */}
+                {extras.list
+                  .filter(
+                    (e) =>
+                      e.key !== 'music' &&
+                      e.key !== 'game' &&
+                      pathVisible(e.path)
+                  )
+                  .map((e) => (
+                    <Fragment key={e.path}>
+                      <NavLink
+                        to={e.path}
+                        onClick={toTop(e.path)}
+                        className={({ isActive }) => (isActive ? 'active' : '')}
+                      >
+                        <Icon name={e.icon} />
+                        {t(e.message, e.label)}
+                      </NavLink>
+                    </Fragment>
+                  ))}
+              </div>
+            </details>
+          </div>
           {extras.list
             .filter((e) => e.key === 'game' && pathVisible(e.path))
             .map((e) => (
@@ -1338,6 +1404,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         <div className="main">
           {experience.isPreview && (
             <div
+              ref={previewBanner}
               className="exp-preview-banner"
               role="region"
               aria-label={t(
@@ -1408,14 +1475,14 @@ export default function Shell({ children }: { children: ReactNode }) {
                 >
                   {t('lumen.nav.seerrAdministration', 'Administration')}
                 </Link>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => experience.exitPreview()}
-                >
-                  {t('lumen.experience.preview.exit', 'Exit')}
-                </button>
               </span>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => experience.exitPreview()}
+              >
+                {t('lumen.experience.preview.exit', 'Exit')}
+              </button>
             </div>
           )}
           <div className="topbar" ref={topbar}>
@@ -1618,9 +1685,16 @@ function DetailBack({ label, onBack }: { label: string; onBack: () => void }) {
       const heading = document.querySelector('.dtitle h1, .detail h1');
       // the poster sits beside the title and higher up: cover it before it slides under the button
       const poster = document.querySelector('.dtop .dposter');
+      // member preview pushes the bar down by the banner's measured height
+      const offset =
+        parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue(
+            '--preview-height'
+          )
+        ) || 0;
       const below = heading
-        ? heading.getBoundingClientRect().bottom < 64 ||
-          (!!poster && poster.getBoundingClientRect().top < 56)
+        ? heading.getBoundingClientRect().bottom < 64 + offset ||
+          (!!poster && poster.getBoundingClientRect().top < 56 + offset)
         : window.scrollY > 240;
       setTitle(below ? heading?.textContent?.trim() || ' ' : '');
     };

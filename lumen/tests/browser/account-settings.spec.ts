@@ -1100,7 +1100,7 @@ test('display language persists and localizes the shell and account settings', a
   const primaryNavigation = page.locator('#mobile-primary-navigation');
   await expect(
     primaryNavigation
-      .locator('summary.nav-group-discover')
+      .locator('.nav-discover > a')
       .filter({ hasText: /^Découvrir$/ })
   ).toHaveCount(1);
   await expect(
@@ -1188,7 +1188,7 @@ test('display language persists and localizes the shell and account settings', a
   await page.reload();
 
   await openSections(page);
-  await expect(page.locator('.side summary.nav-group-discover')).toContainText(
+  await expect(page.locator('.side .nav-discover > a')).toContainText(
     'Découvrir'
   );
   await expect(page.getByLabel('Nom affiché')).toHaveValue('Viewer');
@@ -1206,9 +1206,7 @@ test('display language persists and localizes the shell and account settings', a
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await page.evaluate(() => window.scrollTo(0, 0));
-  await expect(page.locator('.side summary.nav-group-discover')).toContainText(
-    'اكتشف'
-  );
+  await expect(page.locator('.side .nav-discover > a')).toContainText('اكتشف');
   await expect(
     page.getByRole('link', { name: 'الطلبات' }).first()
   ).toBeVisible();
@@ -1538,7 +1536,12 @@ test('account resets all saved theme overrides together', async ({ page }) => {
   });
   await page.goto(appPath('./me/account#advanced-theme'));
   await openSections(page);
-  await page.getByRole('button', { name: 'Reset Theme Overrides' }).click();
+  await expect(page.getByLabel('Page Background')).toHaveValue('#112233');
+  const reset = page.getByRole('button', { name: 'Reset Theme Overrides' });
+  await expect(reset).toBeVisible();
+  await expect(reset).toBeEnabled();
+  // Activate the focused control even while the deep link scrolls into place.
+  await reset.press('Enter');
   const confirmation = page.getByRole('alertdialog');
   await expect(confirmation.getByText('Built-in Theme Preset')).toBeVisible();
   await expect(confirmation.getByText('Page Background')).toBeVisible();
