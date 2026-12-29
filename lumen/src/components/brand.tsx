@@ -9,10 +9,16 @@ export function BrandMark({ branding = site() }: { branding?: Site }) {
         <img
           className={`mark mark-img mark-${s.logoShape}`}
           src={s.logo}
-          alt=""
+          alt={s.name ? '' : 'SeerrNG'}
         />
       ) : (
-        <span className="mark mark-own" aria-hidden="true" />
+        // a picture per theme and place, chosen in app-react.css
+        <span
+          className="mark mark-own"
+          role="img"
+          aria-label="SeerrNG"
+          aria-hidden={s.name ? true : undefined}
+        />
       )}
       {s.name && <BrandName name={s.name} appearance={s.nameStyle} />}
     </>
