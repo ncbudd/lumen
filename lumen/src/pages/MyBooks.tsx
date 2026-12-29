@@ -250,11 +250,6 @@ export default function MyBooks() {
   const current =
     libraries.data?.find((item) => item.id === library) ?? libraries.data?.[0];
   const reconnect = libraries.apiError?.status === 401;
-  const chooseSource = (sources.data?.sources.length ?? 0) > 1;
-  const chooseLibrary =
-    !!connection.data?.connected &&
-    activeSourceId === 'audiobookshelf' &&
-    !!current;
 
   const changeSource = async (next: string) => {
     const previous = sourceId;
@@ -315,65 +310,58 @@ export default function MyBooks() {
   };
 
   return (
-    <>
-      <header className="ph">
-        <div className="ph-row">
-          <h1>{t('lumen.myBooks.title', 'My Books')}</h1>
-          {connection.data?.connected && (
-            <button
-              type="button"
-              className="chip"
-              disabled={busy}
-              onClick={() => void changeConnection()}
-            >
-              {t('lumen.myBooks.disconnect', 'Disconnect Audiobookshelf')}
-            </button>
-          )}
-        </div>
+    <section className="ph">
+      <header className="ph-row">
+        <h1>{t('lumen.myBooks.title', 'My Books')}</h1>
       </header>
-      {(chooseSource || chooseLibrary) && (
+      {sources.data?.sources.length && sources.data.sources.length > 1 ? (
+        <label className="set cfg-row">
+          {t('lumen.myBooks.source', 'Preferred Book Library')}
+          <select
+            className="cfg-input"
+            value={sourceId}
+            onChange={(event) => void changeSource(event.target.value)}
+          >
+            <option value="auto">
+              {t('lumen.myBooks.sourceAutomatic', 'Automatic')}
+            </option>
+            {sources.data.sources.map((source) => (
+              <option key={source.id} value={source.id}>
+                {source.name}
+                {source.isDefault
+                  ? ` (${t('lumen.myBooks.serverDefault', 'server default')})`
+                  : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {connection.data?.connected && (
         <div className="toolbar">
-          {chooseSource && (
-            <label className="sel">
-              <span className="lbl">
-                {t('lumen.myBooks.source', 'Preferred Book Library')}
-              </span>
-              <select
-                value={sourceId}
-                onChange={(event) => void changeSource(event.target.value)}
-              >
-                <option value="auto">
-                  {t('lumen.myBooks.sourceAutomatic', 'Automatic')}
-                </option>
-                {sources.data?.sources.map((source) => (
-                  <option key={source.id} value={source.id}>
-                    {source.name}
-                    {source.isDefault
-                      ? ` (${t('lumen.myBooks.serverDefault', 'server default')})`
-                      : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {chooseLibrary && (
-            <label className="sel">
-              <span className="lbl">
-                {t('lumen.myBooks.library', 'Book Library')}
-              </span>
-              <select
-                value={current.id}
-                onChange={(event) => setLibrary(event.target.value)}
-              >
-                {libraries.data?.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          <button
+            className="btn btn-tonal"
+            disabled={busy}
+            onClick={() => void changeConnection()}
+          >
+            {t('lumen.myBooks.disconnect', 'Disconnect Audiobookshelf')}
+          </button>
         </div>
+      )}
+      {connection.data?.connected && activeSourceId === 'audiobookshelf' && (
+        <label className="set cfg-row">
+          {t('lumen.myBooks.library', 'Book Library')}
+          <select
+            className="cfg-input"
+            value={current?.id ?? ''}
+            onChange={(event) => setLibrary(event.target.value)}
+          >
+            {libraries.data?.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
       {error && (
         <p className="note" role="alert">
@@ -456,6 +444,6 @@ export default function MyBooks() {
           library={current?.id}
         />
       )}
-    </>
+    </section>
   );
 }
