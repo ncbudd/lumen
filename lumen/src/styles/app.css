@@ -292,15 +292,6 @@ body.is-detail .tabbar {
     font-size: 18px;
     font-weight: 800;
   }
-  .side[data-mobile-open='true'] .brand .mark:not(.mark-img) {
-    display: grid;
-    width: 30px;
-    height: 30px;
-    place-items: center;
-    border-radius: 9px;
-    background: var(--accent);
-    color: var(--accent-ink);
-  }
   .side[data-mobile-open='true'] a {
     display: flex;
     flex: none;
@@ -2853,15 +2844,6 @@ body.is-detail .toast {
     font-size: 18px;
     letter-spacing: -0.01em;
   }
-  .brand .mark {
-    width: 30px;
-    height: 30px;
-    border-radius: 9px;
-    background: var(--accent);
-    color: var(--accent-ink);
-    display: grid;
-    place-items: center;
-  }
   .side a {
     flex-shrink: 0;
     display: flex;
@@ -3619,6 +3601,10 @@ section > h3:first-child {
   /* a labelled dropdown keeps the whole row so its label is never cut off */
   .toolbar > .sel:has(> .lbl) {
     flex-basis: 100%;
+  }
+  .toolbar > .sel > .lbl {
+    flex-shrink: 0;
+    max-width: 65%;
   }
 }
 /* the open panel's button stays highlighted and panels open below the buttons */

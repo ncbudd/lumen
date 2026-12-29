@@ -1291,6 +1291,10 @@ export const messages = {
     'Préférence de langue musicale',
   'components.UserProfile.UserSettings.UserGeneralSettings.preferredLanguageTv':
     'Préférence de langue des séries',
+  'components.UserProfile.UserSettings.UserGeneralSettings.seasonRequestFirstEpisodeOnly':
+    'Demander uniquement le premier épisode de chaque saison sélectionnée',
+  'components.UserProfile.UserSettings.UserGeneralSettings.seasonRequestFirstEpisodeOnlyTip':
+    'Les demandes de saison régulière incluent uniquement le premier épisode de chaque saison sélectionnée. Les demandes d’épisodes précis et les demandes automatiques ne changent pas.',
   'components.UserProfile.UserSettings.UserGeneralSettings.role': 'Rôle',
   'components.UserProfile.UserSettings.UserGeneralSettings.save':
     'Enregistrer les modifications',
@@ -9133,6 +9137,8 @@ export const messages = {
     'Langues préférées par média',
   'lumen.settingsSearch.title.you-watchlist-sync':
     'Listes de suivi à demande automatique',
+  'lumen.settingsSearch.title.you-tv-first-episode':
+    'Premier épisode seulement',
   'lumen.settingsSearch.title.you-notification-discord':
     'Notifications Discord',
   'lumen.settingsSearch.title.you-notification-telegram':
@@ -9229,6 +9235,8 @@ export const messages = {
     'Connectez des listes IMDb, Goodreads ou Hardcover pour demander automatiquement des titres.',
   'lumen.settingsSearch.help.you-watchlist-sync':
     'Demandez automatiquement les médias ajoutés à vos listes de suivi.',
+  'lumen.settingsSearch.help.you-tv-first-episode':
+    'Demandez uniquement le premier épisode pour les demandes de saisons.',
   'lumen.settingsSearch.help.you-tv-watch-gate':
     'Gérez le déblocage des saisons suivantes après avoir regardé la saison précédente.',
   'lumen.settingsSearch.help.you-tv-episode-queue':
@@ -10096,6 +10104,8 @@ export const messages = {
     'Associe des listes de suivi publiques IMDb, Goodreads ou Hardcover : les nouveaux titres sont vérifiés chaque jour et demandés avec vos permissions.',
   'lumen.help.detail.you-watchlist-sync':
     'Si activé pour un type de média, les titres ajoutés à votre liste de suivi synchronisée sont demandés automatiquement, selon votre approbation et vos quotas.',
+  'lumen.help.detail.you-tv-first-episode':
+    'Lorsque cette option est activée, les demandes de saison incluent uniquement le premier épisode de chaque saison sélectionnée. Les demandes d’épisodes précis et les demandes automatiques ne changent pas.',
   'lumen.help.detail.you-tv-watch-gate':
     "Si activé, demander des saisons ultérieures exige d'avoir regardé la saison régulière précédente (hors épisodes spéciaux). Peut nécessiter l'approbation d'un gestionnaire avant de l'activer.",
   'lumen.help.detail.you-tv-episode-queue':
@@ -11199,4 +11209,14 @@ export const messages = {
   'lumen.nav.discoverCategories': 'Catégories de Découvrir',
   'lumen.search.audiobooks': 'Livres audio',
   'lumen.search.books': 'Livres',
+  'lumen.me.bookLibrarySource': 'Bibliothèque de livres préférée',
+  'lumen.myBooks.serverDefault': 'par défaut du serveur',
+  'lumen.myBooks.source': 'Bibliothèque de livres préférée',
+  'lumen.myBooks.sourceAutomatic': 'Automatique',
+  'lumen.myBooks.sourceFallback':
+    'Une autre bibliothèque configurée fournit un format que votre source préférée ne prend pas en charge.',
+  'lumen.myBooks.sourceSaveError':
+    'Impossible d’enregistrer la bibliothèque de livres préférée.',
+  'lumen.myBooks.unconfiguredSources':
+    'Demandez à un administrateur de configurer une bibliothèque de livres ou de livres audio dans les paramètres.',
 } as const;
